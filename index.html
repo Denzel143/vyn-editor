@@ -72,7 +72,7 @@
     .sim-head { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
     .sim-head h2 { margin:0; font-size:20px; flex:1; }
     #simState { font-size:12px; color:var(--sub); }
-    #simClose, #simStop, #simReset, #simStoreApply { color:var(--text); background:#34363b; }
+    #simClose, #simStop, #simReset, #simRotate, #simStoreApply { color:var(--text); background:#34363b; }
     #simClose kbd { margin-left:6px; padding:1px 5px; font:11px ui-monospace, monospace; color:var(--sub); border:1px solid var(--line); border-radius:4px; }
     /* --w: lebar kolom kiri; mengecil mengikuti tinggi layar (rasio tetap) supaya pad, OLED, dan encoder selalu muat tanpa scroll */
     .sim-body { --w:max(240px, min(470px, calc((var(--vh) - 160px) / 1.16))); display:grid; grid-template-columns:var(--w) minmax(0,1fr); gap:20px; align-items:start; }
@@ -87,6 +87,9 @@
     #simLoadPct { font:600 14px ui-monospace, monospace; color:var(--accent); }
     @media (prefers-reduced-motion:reduce) { #simLoadFill { animation:none; } }
     #oled { width:100%; aspect-ratio:4/3; display:block; image-rendering:pixelated; touch-action:none; cursor:crosshair; background:#000; border:6px solid #0b0f11; border-radius:8px; box-shadow:0 0 0 1px var(--line); }
+    /* mode potret (240x320): kanvas ditegakkan, tingginya hampir sama dengan landscape supaya susunan panel tidak bergeser */
+    .oled-wrap.port #oled { width:58%; margin:0 auto; aspect-ratio:3/4; }
+    .oled-wrap.port #simLoad { left:21%; right:21%; }
     .sim-hint { margin:0 0 12px; font-size:12px; line-height:1.6; }
     .sim-enc { display:flex; justify-content:center; }
     #knob { width:min(180px, calc(var(--w) * .38)); height:auto; aspect-ratio:1; touch-action:none; user-select:none; cursor:grab; }
@@ -837,8 +840,8 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     <div class="sim-body">
       <div class="sim-left">
         <canvas id="padStrip"></canvas>
-        <div class="oled-wrap">
-          <canvas id="oled" width="320" height="240" aria-label="Layar LCD 320×240 (area aplikasi 320×192, bar navigasi di bawah); klik/seret = sentuhan; seret kotak navigasi: atas = Home, kiri = Back, kanan = Recents"></canvas>
+        <div class="oled-wrap" id="oledWrap">
+          <canvas id="oled" width="320" height="240" aria-label="Layar LCD (landscape 320×240, area aplikasi 320×192 / potret 240×320, area aplikasi 240×272; bar navigasi di bawah); klik/seret = sentuhan; seret kotak navigasi: atas = Home, kiri = Back, kanan = Recents; tombol di kanan bar = putar layar"></canvas>
           <div id="simLoad" aria-hidden="true"><div class="sim-load-bar"><i id="simLoadFill"></i></div><b id="simLoadPct">0%</b></div>
         </div>
         <div class="sim-enc">
@@ -854,6 +857,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
           <button type="button" id="simRun">▶ Jalankan</button>
           <button type="button" id="simStop">■ Henti</button>
           <button type="button" id="simReset">Reset kode</button>
+          <button type="button" id="simRotate" title="Putar layar landscape ⇄ potret (sama dengan tombol rotate di bar navigasi)">⟳ Putar layar</button>
         </div>
         <div class="sim-ind"><div id="led"></div><div id="ledTxt">LED: otomatis</div><div id="buzTxt">Buzzer: –</div></div>
         <div class="sim-opts">
@@ -1149,7 +1153,8 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       screen: { width: "", height: "", rgb: "nnn", hsv: "fff", color: "c", clear: "|c", pixel: "pp|c", line: "pppp|c", rect: "pppp|c", fill_rect: "pppp|c",
                 round_rect: "ppppp|c", fill_round_rect: "ppppp|c", circle: "ppp|c", fill_circle: "ppp|c", triangle: "pppppp|c", fill_triangle: "pppppp|c",
                 gradient: "ppppcc|v", text: "pps|cn", text_width: "s|n",
-                align: "|ss", name: "s", mark: "spppp", rel: "p|s", box: "s" },
+                align: "|ss", name: "s", mark: "spppp", rel: "p|s", box: "s",
+                orientation: "", is_portrait: "", split: "ssp|pn" },
       input:  { touch: "n", sw: "", millis: "", pointer: "" },
       storage: { get: "s", set: "sv", remove: "s" },
       sound:  { buzzer: "nn" },
@@ -1171,7 +1176,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     };
     const FORBIDDEN = set("load loadstring loadfile dofile require io os package coroutine debug collectgarbage print warn rawset setmetatable getmetatable");
     const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard vyn app");
-    const CALLBACKS = { draw: [], on_touch: ["pad", "touched"], on_sw: ["pressed"], on_swipe: ["direction"], on_encoder: ["step"], on_text: ["text", "submitted"], on_pointer: ["state", "x", "y"] };
+    const CALLBACKS = { draw: [], on_touch: ["pad", "touched"], on_sw: ["pressed"], on_swipe: ["direction"], on_encoder: ["step"], on_text: ["text", "submitted"], on_pointer: ["state", "x", "y"], on_resize: ["width", "height", "orientation"] };
     const HINTS = { unpack: "gunakan table.unpack", loadstring: "", setfenv: "tidak ada di Lua 5.4", getfenv: "tidak ada di Lua 5.4", bit: "gunakan operator & | ~ << >>", bit32: "gunakan operator & | ~ << >>" };
 
     // ---------- Tokenizer ----------
@@ -1816,7 +1821,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
           if (!d.vararg && d.params > exp.length)
             add("warning", d.line, d.col, `${name}(${exp.join(", ")}) hanya menerima ${exp.length} argumen; parameter lain selalu nil`);
         } else if (/^on_/.test(name)) {
-          add("warning", d.line, d.col, `'${name}' bukan callback yang dikenal firmware (on_touch, on_sw, on_swipe, on_encoder, on_text, on_pointer) dan tidak akan dipanggil`);
+          add("warning", d.line, d.col, `'${name}' bukan callback yang dikenal firmware (on_touch, on_sw, on_swipe, on_encoder, on_text, on_pointer, on_resize) dan tidak akan dipanggil`);
         }
       }
       const seen = new Set();
@@ -2063,11 +2068,11 @@ local BUDGET, left = 30000, 0
 local function onbudget() left = left - 1000; if left <= 0 then error("instruction budget exceeded", 2) end end
 function __run(src) local f, e = load(src, "=app", "t"); if not f then error(e, 0) end left = BUDGET; sethook(onbudget, "", 1000); f(); sethook() end
 function __call(name, ...) local f = _G[name]; if type(f) ~= "function" then return false end left = BUDGET; sethook(onbudget, "", 1000); f(...); sethook(); return true end
-local mtype = math.type
+local mtype, toint = math.type, math.tointeger
 local function numstr(v) if type(v) == "number" then return tostring(v) end return v end   -- seperti lua_tolstring: 3.0 -> "3.0"
--- DISPLAY v2: permukaan RGB 320x192 (di antara bar judul sistem 24 px dan bar navigasi 24 px). Warna = 0xRRGGBB; argumen warna opsional di akhir (default = warna pena).
+-- DISPLAY v2: permukaan RGB di antara bar judul sistem 24 px dan bar navigasi 24 px: 320x192 (landscape) atau 240x272 (potret) -- width()/height() mengikuti orientasi. Warna = 0xRRGGBB; argumen warna opsional di akhir (default = warna pena).
 screen = {
-  width = function() return 320 end, height = function() return 192 end,
+  width = function() return toint(H.gw()) end, height = function() return toint(H.gh()) end,
   rgb = H.grgb, hsv = H.ghsv, color = H.gcolor, clear = H.gclear, pixel = H.gpixel, line = H.gline,
   rect = H.grect, fill_rect = H.gfrect, round_rect = H.grrect, fill_round_rect = H.gfrrect,
   circle = H.gcirc, fill_circle = H.gfcirc, triangle = H.gtri, fill_triangle = H.gftri, gradient = H.ggrad,
@@ -2077,7 +2082,9 @@ screen = {
   name = function(n) H.gname(numstr(n)) end,
   mark = function(n, x, y, w, h) H.gmark(numstr(n), x, y, w, h) end,
   rel = function(e, ax) return H.grel(e, ax) end,
-  box = function(n) n = numstr(n); return H.gbox(n, 1), H.gbox(n, 2), H.gbox(n, 3), H.gbox(n, 4) end }
+  box = function(n) n = numstr(n); return H.gbox(n, 1), H.gbox(n, 2), H.gbox(n, 3), H.gbox(n, 4) end,
+  orientation = function() return H.gori() end, is_portrait = function() return H.gport() end,
+  split = function(a, b, sz, szp, gap) return H.gsplit(numstr(a), numstr(b), sz, szp, gap) end }
 storage = {
   get = function(k) k = numstr(k); local v = H.sget(k); if v ~= nil and H.sgett(k) == "f" then v = v + 0.0 end return v end,
   set = function(k, v) local t = type(v); return H.sset(numstr(k), v, t == "number" and mtype(v) or t) end,
@@ -2210,8 +2217,12 @@ function __gc() collect(); collect() end
     const W = 128, H = 64, fb = new Uint8Array(W * H);
     const oled = $("oled"), octx = oled.getContext("2d");
     // ---------- LCD 320x240 RGB565 (DISPLAY v2): permukaan aplikasi = 320x192 di antara bar judul 24 px dan bar navigasi 24 px ----------
-    const LW = 320, LH = 240, TOP = 24, NAVH = 24, NAVT = LH - NAVH, AH = NAVT - TOP;   // AH = 192: area aplikasi di antara bar judul (atas) dan bar navigasi kosong (bawah)
-    const rgbBuf = new Uint32Array(LW * LH), img = new ImageData(new Uint8ClampedArray(rgbBuf.buffer), LW, LH);
+    const SLW = 320, SLH = 240, TOP = 24, NAVH = 24, PCOMPAT_Y0 = 70;   // SLW x SLH = layar LANDSCAPE fisik/sistem (wallpaper, keyboard); PCOMPAT_Y0 = tepi atas konten kompatibilitas di layar potret
+    // Geometri AKTIF (berubah menurut orientasi, seperti applyOrientation() di app_lua.cpp): landscape 320x240 (area aplikasi 320x192) / potret 240x320 (area aplikasi 240x272)
+    let LW = SLW, LH = SLH, NAVT = LH - NAVH, AH = NAVT - TOP, portrait = false, rotBusy = false, luaPortrait = false;
+    const rgbBuf = new Uint32Array(SLW * SLH), sysBuf = new Uint32Array(SLW * SLH);   // 240x320 = 320x240 piksel: satu buffer untuk dua orientasi; sysBuf = layar sistem landscape (keyboard) sebelum diskalakan ke potret
+    const imgL = new ImageData(new Uint8ClampedArray(rgbBuf.buffer), SLW, SLH), imgP = new ImageData(new Uint8ClampedArray(rgbBuf.buffer), SLH, SLW);
+    let img = imgL;
     const logEl = $("simLog");
     const say = (m, bad) => {
       const d = document.createElement("div"); d.textContent = m; if (bad) d.style.color = "var(--warn)";
@@ -2291,7 +2302,7 @@ function __gc() collect(); collect() end
     const GAM5 = gamTab(32), GAM6 = gamTab(64);
     const c565 = c => { const R = GAM5[(c >> 19) & 31], G = GAM6[(c >> 10) & 63], B = GAM5[(c >> 3) & 31];
       return (0xFF000000 | (((B << 3) | (B >> 2)) << 16) | (((G << 2) | (G >> 4)) << 8) | ((R << 3) | (R >> 2))) >>> 0; };
-    let gpen = c565(0xFFFFFF), gOy = TOP, gLim = AH;
+    let gpen = c565(0xFFFFFF), gOy = TOP, gLim = AH, gBuf = rgbBuf, gW = LW;   // gBuf/gW = buffer & lebar (stride) target primitif gambar
     // Posisi relatif (cermin app_lua.cpp): elemen bernama, @prev, dan perataan; direset tiap frame di appBegin()
     let gMarks = new Map(), gPrev = { x: 0, y: 0, w: LW, h: AH }, gAlH = 0, gAlV = 0;
     // ---------- Wallpaper & palet tema (port lcdGenProc / lcdDeriveWall / lcdPal / lcdLerp / lcdDimC dari INO) ----------
@@ -2328,7 +2339,7 @@ function __gc() collect(); collect() end
       return R565(Math.trunc(c255(contrast(r) + t * 8)), Math.trunc(c255(contrast(g) + t * 4)), Math.trunc(c255(contrast(b) + t * 8)));
     };
     const genWall = (th, out) => {
-      for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) {
+      for (let y = 0; y < SLH; y++) for (let x = 0; x < SLW; x++) {
         let r = 0, g = 0, b = 0;
         if (th === 0) {                                  // SYNTHWAVE
           const hz = 130;
@@ -2360,12 +2371,12 @@ function __gc() collect(); collect() end
             else if (d < 80) { const k = 1 - (d - 56) / 24; r += 90 * k; g += 40 * k; }
             if (y < 70 && lhash(x, y) > 0.998) r = g = b = 255;
           } else {
-            const t = (y - hz) / (LH - hz); r = 34 - 24 * t; g = 12 - 8 * t; b = 66 - 36 * t;
+            const t = (y - hz) / (SLH - hz); r = 34 - 24 * t; g = 12 - 8 * t; b = 66 - 36 * t;
             const spread = 52 * (1 - t * 0.7);
             if (Math.abs(x - 160 + 4 * Math.sin(y * 0.9)) < spread && ((y % 5) < 2)) { r += 230 * (1 - t); g += 110 * (1 - t); b += 30; }
           }
         } else if (th === 2) {                           // AURORA
-          const t = y / LH; r = 3 + 3 * t; g = 8 + 16 * t; b = 30 + 22 * t;
+          const t = y / SLH; r = 3 + 3 * t; g = 8 + 16 * t; b = 30 + 22 * t;
           for (let k = 0; k < 3; k++) {
             const cy = 64 + k * 30 + 22 * Math.sin(x * 0.021 + k * 1.7 + 0.6 * Math.sin(x * 0.06));
             const d = (y - cy) / (14 + 4 * k), inten = Math.exp(-d * d) * (0.55 + 0.45 * Math.sin(x * 0.015 + k));
@@ -2377,7 +2388,7 @@ function __gc() collect(); collect() end
           const ridge = 206 - 16 * Math.sin(x * 0.02) - 9 * Math.sin(x * 0.07 + 1);
           if (y > ridge) { r = 3; g = 5; b = 14; }
         } else {                                         // OCEAN
-          const t = y / LH;
+          const t = y / SLH;
           if (t < 0.5) { const k = t / 0.5; r = 8 + 6 * k; g = 60 + 50 * k; b = 120 + 50 * k; }
           else { const k = (t - 0.5) / 0.5; r = 14 - 10 * k; g = 110 - 86 * k; b = 170 - 110 * k; }
           let ray = Math.sin(x * 0.045 + y * 0.018) * 0.5 + 0.5; ray *= ray; ray *= (1 - t);
@@ -2389,24 +2400,24 @@ function __gc() collect(); collect() end
             if (Math.abs(d - rad) < 0.9) { r += 150; g += 190; b += 200; }
           }
         }
-        out[y * LW + x] = finishWall(r, g, b, x, y);
+        out[y * SLW + x] = finishWall(r, g, b, x, y);
       }
     };
-    const BG = new Uint32Array(LW * LH);     // = lcdWallEyes (wallpaper warna asli, tanpa peredupan): latar permukaan aplikasi Lua (appFrameBegin)
-    const KBG = new Uint32Array(LW * LH);    // = lcdWallEyes lalu shade 150: latar keyboard layar sentuh (kbOverlayDraw)
+    const BG = new Uint32Array(SLW * SLH);     // = lcdWallEyes (wallpaper warna asli, tanpa peredupan): latar permukaan aplikasi Lua (appFrameBegin)
+    const KBG = new Uint32Array(SLW * SLH);    // = lcdWallEyes lalu shade 150: latar keyboard layar sentuh (kbOverlayDraw)
     const LUT = new Uint16Array(256);        // lut warna tema (gradien pelangi 4 warna) untuk keyboard
     let themeIdx = 0;
     const setTheme = th => {
       themeIdx = ((th | 0) % 4 + 4) % 4;
-      const w = new Uint16Array(LW * LH); genWall(themeIdx, w);
-      for (let i = 0; i < LW * LH; i++) { const e = w[i]; BG[i] = PX565[e]; KBG[i] = PX565[dim565(e, 150)]; }
+      const w = new Uint16Array(SLW * SLH); genWall(themeIdx, w);
+      for (let i = 0; i < SLW * SLH; i++) { const e = w[i]; BG[i] = PX565[e]; KBG[i] = PX565[dim565(e, 150)]; }
       const p = PAL[themeIdx]; for (let i = 0; i < 256; i++) { const seg = i >> 6; LUT[i] = lerp565(p[seg], p[(seg + 1) & 3], (i & 63) << 2); }
     };
     setTheme(0);
-    const gpx = (x, y, c) => { if (x >= 0 && x < LW && y >= 0 && y < gLim) rgbBuf[(y + gOy) * LW + x] = c; };
+    const gpx = (x, y, c) => { if (x >= 0 && x < gW && y >= 0 && y < gLim) gBuf[(y + gOy) * gW + x] = c; };
     const gfill = (x, y, w, h, c) => {
-      let x1 = x + w, y1 = y + h; if (x < 0) x = 0; if (y < 0) y = 0; if (x1 > LW) x1 = LW; if (y1 > gLim) y1 = gLim;
-      for (let yy = y; yy < y1; yy++) { const o = (yy + gOy) * LW; for (let xx = x; xx < x1; xx++) rgbBuf[o + xx] = c; }
+      let x1 = x + w, y1 = y + h; if (x < 0) x = 0; if (y < 0) y = 0; if (x1 > gW) x1 = gW; if (y1 > gLim) y1 = gLim;
+      for (let yy = y; yy < y1; yy++) { const o = (yy + gOy) * gW; for (let xx = x; xx < x1; xx++) gBuf[o + xx] = c; }
     };
     const ghl = (x, y, w, c) => gfill(x, y, w, 1, c), gvl = (x, y, h, c) => gfill(x, y, 1, h, c);
     const gline = (x0, y0, x1, y1, c) => {           // Adafruit_GFX::writeLine (Bresenham)
@@ -2468,17 +2479,17 @@ function __gc() collect(); collect() end
       let cx = I(x), cy = I(y);
       for (let i = 0, n = 0; i < s.length && n < 120; i++) {
         let ch = s.charCodeAt(i); if (ch >= 128) continue; n++; if (ch < 32 || ch === 127) ch = 32;
-        if (cx < LW && cy < gLim && cx + 5 * sz >= 0 && cy + 7 * sz >= 0)
+        if (cx < gW && cy < gLim && cx + 5 * sz >= 0 && cy + 7 * sz >= 0)
           for (let k = 0; k < 5; k++) { let col = FONT[(ch - 32) * 5 + k]; for (let j = 0; j < 8; j++, col >>= 1) if (col & 1) gfill(cx + k * sz, cy + j * sz, sz, sz, c); }
         cx += 6 * sz;
       }
     };
-    const appBegin = () => {                         // = appLuaDraw() di firmware: latar, bar judul sistem, lalu draw()
-      rgbBuf.set(BG); gOy = 0; gLim = TOP;
+    const appBegin = () => {                         // = appFrameBegin() + appLuaDraw() di firmware: permukaan HITAM (di dalam aplikasi tidak ada wallpaper), bar judul, bar navigasi, lalu draw()
+      gBuf = rgbBuf; gW = LW; rgbBuf.fill(0xFF000000); gOy = 0; gLim = TOP;
       gfill(0, 0, LW, TOP, c565(0x080808)); ghl(0, TOP - 1, LW, c565(0x00E5FF));
-      gtext(8, 4, $("name").value.trim().slice(0, 20), c565(0x00E5FF), 2);
-      gline(296, 6, 308, 18, c565(0xFF2020)); gline(308, 6, 296, 18, c565(0xFF2020));
-      gOy = NAVT; gLim = NAVH;                         // bar navigasi bawah (baris 216..239): kosong, kotak navigasi digambar navDraw()
+      gtext(8, 4, $("name").value.trim().slice(0, Math.min(20, Math.floor((LW - 8 - 36) / 12))), c565(0x00E5FF), 2);   // judul dipotong agar tidak menabrak tombol x (huruf ukuran 2 = 12 px)
+      gline(LW - 24, 6, LW - 12, 18, c565(0xFF2020)); gline(LW - 12, 6, LW - 24, 18, c565(0xFF2020));
+      gOy = NAVT; gLim = NAVH;                         // bar navigasi bawah (24 baris terbawah): kosong, handle + tombol rotate digambar navDraw()
       gfill(0, 0, LW, NAVH, c565(0x080808)); ghl(0, 0, LW, c565(0x00E5FF));
       gOy = TOP; gLim = AH; gpen = c565(0xFFFFFF);
       gMarks = new Map(); gPrev = { x: 0, y: 0, w: LW, h: AH }; gAlH = gAlV = 0;   // layoutReset()
@@ -2487,10 +2498,10 @@ function __gc() collect(); collect() end
     const navPick = (dx, dy) => (dy < -26 && -dy >= Math.abs(dx)) ? 1 : (dx < -30 && -dx > Math.abs(dy)) ? 2 : (dx > 30 && dx > Math.abs(dy)) ? 3 : 0;   // 1 Home, 2 Back, 3 Recents
     const navDraw = () => {
       gOy = 0; gLim = LH;
-      const drag = NAV.drag, ink = c565(0x12131A), fg = c565(0xE8E6EE), acc = c565(0xD0BCFF);
+      const drag = NAV.drag, ink = c565(0x12131A), fg = c565(0xE8E6EE), acc = c565(0xD0BCFF), surf = c565(0x24252D);
       const ox = drag ? Math.max(-48, Math.min(48, NAV.dx)) : 0, oy = drag ? Math.max(-48, Math.min(0, NAV.dy)) : 0;
-      const x = 149 + ox, y = NAVT + 1 + oy;
-      grrect(x, y, 22, 22, 6, true, drag ? acc : c565(0x24252D)); grrect(x, y, 22, 22, 6, false, fg);
+      const x = (LW >> 1) - 11 + ox, y = NAVT + 1 + oy;
+      grrect(x, y, 22, 22, 6, true, drag ? acc : surf); grrect(x, y, 22, 22, 6, false, fg);
       const act = drag ? navPick(NAV.dx, NAV.dy) : 0;
       if (act === 1) {            // Home: rumah
         gline(x + 11, y + 4, x + 4, y + 11, ink); gline(x + 11, y + 5, x + 5, y + 11, ink); gline(x + 11, y + 4, x + 18, y + 11, ink); gline(x + 11, y + 5, x + 17, y + 11, ink);
@@ -2501,10 +2512,37 @@ function __gc() collect(); collect() end
         gfill(x + 6, y + 10, 11, 2, ink);
         gline(x + 5, y + 11, x + 10, y + 6, ink); gline(x + 6, y + 11, x + 11, y + 6, ink); gline(x + 5, y + 11, x + 10, y + 16, ink); gline(x + 6, y + 11, x + 11, y + 16, ink);
       } else grrect(x + 7, y + 7, 8, 8, false, drag ? ink : fg);
+      {                           // TOMBOL ROTATE di kanan bar (lcdNavDraw): ikon ponsel (tegak = menuju potret, mendatar = menuju landscape) + panah putar
+        const rx = LW - 30, ry = NAVT + 1, dn = ROT.down, ic = dn ? ink : fg;
+        grrect(rx, ry, 22, 22, 6, true, dn ? acc : surf); grrect(rx, ry, 22, 22, 6, false, fg);
+        if (!portrait) grrect(rx + 7, ry + 5, 9, 14, 2, false, ic); else grrect(rx + 4, ry + 7, 14, 9, 2, false, ic);
+        gline(rx + 13, ry + 3, rx + 19, ry + 3, ic); gline(rx + 19, ry + 3, rx + 19, ry + 9, ic); gline(rx + 19, ry + 3, rx + 14, ry + 8, ic);
+      }
       gOy = TOP; gLim = AH;
     };
     const blit = () => octx.putImageData(img, 0, 0);
-    const blitKb = () => blit();   // keyboard digambar langsung 320x240 ke rgbBuf (kbDraw)
+    // Mode kompatibilitas potret (lcdScaleCompat di INO): layar sistem landscape 320x240 diskalakan 3/4 -> 240x180, ditaruh di tengah (y = 70), sisanya hitam.
+    const avg2 = (a, b) => ((((a & 0xFEFEFE) >>> 1) + ((b & 0xFEFEFE) >>> 1) + (a & b & 0x010101)) | 0xFF000000) >>> 0;
+    const avg31 = (a, b) => avg2(avg2(a, b), a);   // 3/4 a + 1/4 b
+    const compatRows = [new Uint32Array(240), new Uint32Array(240), new Uint32Array(240), new Uint32Array(240)];
+    const compat = (src, dst) => {
+      dst.fill(0xFF000000);
+      for (let g = 0; g < 60; g++) {
+        for (let r = 0; r < 4; r++) {
+          const so = (g * 4 + r) * SLW, o = compatRows[r];
+          for (let i = 0; i < 80; i++) {
+            const a = src[so + i * 4], b = src[so + i * 4 + 1], c = src[so + i * 4 + 2], d = src[so + i * 4 + 3];
+            o[i * 3] = avg31(a, b); o[i * 3 + 1] = avg2(b, c); o[i * 3 + 2] = avg31(d, c);
+          }
+        }
+        const base = (PCOMPAT_Y0 + g * 3) * 240, t = compatRows;
+        for (let x = 0; x < 240; x++) {
+          dst[base + x] = avg31(t[0][x], t[1][x]); dst[base + 240 + x] = avg2(t[1][x], t[2][x]); dst[base + 480 + x] = avg31(t[3][x], t[2][x]);
+        }
+      }
+    };
+    const idle = () => { if (portrait) compat(BG, rgbBuf); else rgbBuf.set(BG); blit(); };   // layar diam (belum jalan): wallpaper tema
+    const blitKb = () => { if (portrait) compat(sysBuf, rgbBuf); gBuf = rgbBuf; gW = LW; blit(); };   // keyboard = layar sistem: di potret tampil mode kompatibilitas 75%
 
     // ---------- Data dummy sensor ----------
     // [kunci, label, min, maks, langkah, awal, goyangan-otomatis]
@@ -2712,14 +2750,14 @@ function __gc() collect(); collect() end
       }
     };
     const shade32 = k => {                                 // redupkan seluruh layar lewat RGB565 (lcdDimC)
-      for (let i = 0; i < LW * LH; i++) {
-        const p = rgbBuf[i], r = (p & 255) >> 3, g = ((p >> 8) & 255) >> 2, b = ((p >> 16) & 255) >> 3;
-        rgbBuf[i] = PX565[(((r * k) >> 8) << 11) | (((g * k) >> 8) << 5) | ((b * k) >> 8)];
+      for (let i = 0; i < SLW * SLH; i++) {
+        const p = gBuf[i], r = (p & 255) >> 3, g = ((p >> 8) & 255) >> 2, b = ((p >> 16) & 255) >> 3;
+        gBuf[i] = PX565[(((r * k) >> 8) << 11) | (((g * k) >> 8) << 5) | ((b * k) >> 8)];
       }
     };
     const kbCenter = (cx, cy, s, sz, c) => gtext(cx - Math.trunc(s.length * 6 * sz / 2), cy - Math.trunc(8 * sz / 2), s, c, sz);
     const kbDraw = () => {
-      gOy = 0; gLim = LH; rgbBuf.set(KBG);
+      gBuf = portrait ? sysBuf : rgbBuf; gW = SLW; gOy = 0; gLim = SLH; gBuf.set(KBG);   // keyboard selalu digambar 320x240; di potret lalu diskalakan (blitKb)
       const C = v => PX565[v], now = performance.now(), sh = (Math.floor(now / 250) * 4) & 255, GRAY = C(0x7BEF), YEL = C(0xFFE0);
       const ks = kbKs(), f = ks[0], n = kb.text.length;
       // ---- kolom teks
@@ -2913,22 +2951,29 @@ function __gc() collect(); collect() end
     ["pointerup", "pointercancel"].forEach(t => cap.addEventListener(t, () => setSw(false)));
 
     // ---------- Layar sentuh LCD (klik/seret/jari pada kanvas) ----------
-    // Aplikasi yang mendefinisikan on_pointer atau memanggil input.touch/input.pointer mendapat koordinat sentuhan mentah (area aplikasi 320x192).
+    // Aplikasi yang mendefinisikan on_pointer atau memanggil input.touch/input.pointer mendapat koordinat sentuhan mentah (area aplikasi 320x192 landscape / 240x272 potret).
     // Aplikasi lain: ketuk = klik SW, tahan = tahan SW, seret vertikal = putar encoder, usap horizontal = on_swipe (sama seperti firmware).
     // Bar navigasi (24 px terbawah, baris 216..239) kosong kecuali kotak navigasi: seret ke atas = Home, kiri = Back, kanan = Recents.
-    // Bar judul (24 px teratas): ketuk tombol x di kanan = tutup program (di perangkat membuka dialog Suspend/Close); tahan SW milik aplikasi.
+    // Bar judul (24 px teratas): hanya hiasan -- tombol x tidak berfungsi (firmware: keluar aplikasi lewat handle navigasi); tahan SW milik aplikasi.
+    // Tombol rotate (kanan bar navigasi): lepas di dalam tombol = putar landscape <-> potret; aplikasi menerima on_resize(width, height, orientation).
     let hasPtrCb = false, ptrReq = -1e9, ptrDownApp = false, ptrX = 0, ptrY = 0;
-    const NAV = { drag: false, dx: 0, dy: 0 };   // kotak navigasi: zona sentuh x 108..211, y >= 212 (NAVH_X0/X1/Y0 di INO)
+    const NAV = { drag: false, dx: 0, dy: 0 };   // kotak navigasi: zona sentuh = lcdNavZoneP di INO (104 px di tengah, y >= tinggi layar - 28): landscape x 108..211 / potret x 68..171
+    const ROT = { down: false, inside: false };  // tombol rotate (lcdRotZoneP: x >= lebar - 52, y >= tinggi - 28); menang atas handle navigasi
     const P = { id: null, mode: "", sx: 0, sy: 0, t: 0, moved: false, swiped: false, hold: false, anchor: 0, holdT: 0 };
     const ptrMode = () => hasPtrCb || performance.now() - ptrReq < 1500;
     const opos = e => { const r = oled.getBoundingClientRect(); return { x: Math.max(0, Math.min(LW - 1, Math.floor((e.clientX - r.left) / r.width * LW))), y: Math.max(0, Math.min(LH - 1, Math.floor((e.clientY - r.top) / r.height * LH))) }; };
-    const resetPointer = () => { clearTimeout(P.holdT); P.id = null; P.mode = ""; ptrDownApp = false; NAV.drag = false; NAV.dx = NAV.dy = 0; };
+    const navZone = p => p.x >= (LW >> 1) - 52 && p.x < (LW >> 1) + 52 && p.y >= LH - 28;
+    const rotZone = p => p.x >= LW - 52 && p.y >= LH - 28;
+    // Keyboard = layar sistem: di potret tampil mode kompatibilitas (75%, di tengah), jadi sentuhan dikembalikan ke 320x240 (lcdPortToLand)
+    const kbPos = p => !portrait ? p : { x: Math.max(0, Math.min(SLW - 1, Math.trunc(p.x * 4 / 3))), y: Math.max(0, Math.min(SLH - 1, Math.trunc((p.y - PCOMPAT_Y0) * 4 / 3))) };
+    const resetPointer = () => { clearTimeout(P.holdT); P.id = null; P.mode = ""; ptrDownApp = false; NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false; };
     oled.addEventListener("pointerdown", e => {
-      if (!running || P.id !== null) return;
+      if (!running || P.id !== null || rotBusy) return;
       const p = opos(e); P.id = e.pointerId; oled.setPointerCapture(e.pointerId); touchAct();
       P.sx = p.x; P.sy = p.y; P.anchor = p.y; P.t = performance.now(); P.moved = P.swiped = P.hold = false;
-      if (!kbOpen && p.x >= 108 && p.x < 212 && p.y >= 212) { P.mode = "nav"; NAV.drag = true; NAV.dx = NAV.dy = 0; return; }   // kotak navigasi menang atas semua kecuali keyboard
-      if (kbOpen) { P.mode = "kb"; P.lx = p.x; P.ly = p.y; kbTouch(0, p.x, p.y); return; }   // keyboard: sentuhan mentah (lcdRawOnly)
+      if (!kbOpen && rotZone(p)) { P.mode = "rot"; ROT.down = ROT.inside = true; return; }   // tombol rotate (hanya ada bila bar navigasi tampil, bukan saat keyboard)
+      if (!kbOpen && navZone(p)) { P.mode = "nav"; NAV.drag = true; NAV.dx = NAV.dy = 0; return; }   // kotak navigasi menang atas semua kecuali keyboard
+      if (kbOpen) { const k = kbPos(p); P.mode = "kb"; P.lx = k.x; P.ly = k.y; kbTouch(0, k.x, k.y); return; }   // keyboard: sentuhan mentah (lcdRawOnly)
       if (p.y >= NAVT) { P.mode = "bar"; return; }   // bar navigasi kosong: bukan area aplikasi, tidak diteruskan ke Lua
       if (!kbOpen && p.y < TOP) { P.mode = "title"; return; }
       if (!kbOpen && ptrMode()) { P.mode = "ptr"; ptrDownApp = true; ptrX = p.x; ptrY = Math.min(AH - 1, Math.max(0, p.y - TOP)); guard(() => call("on_pointer", "down", ptrX, ptrY)); return; }
@@ -2938,8 +2983,9 @@ function __gc() collect(); collect() end
     oled.addEventListener("pointermove", e => {
       if (e.pointerId !== P.id) return;
       const p = opos(e); touchAct();
+      if (P.mode === "rot") { ROT.inside = rotZone(p); return; }
       if (P.mode === "nav") { NAV.dx = p.x - P.sx; NAV.dy = p.y - P.sy; return; }
-      if (P.mode === "kb") { if (Math.abs(p.x - P.lx) >= 2 || Math.abs(p.y - P.ly) >= 2) { P.lx = p.x; P.ly = p.y; kbTouch(1, p.x, p.y); } return; }
+      if (P.mode === "kb") { const k = kbPos(p); if (Math.abs(k.x - P.lx) >= 2 || Math.abs(k.y - P.ly) >= 2) { P.lx = k.x; P.ly = k.y; kbTouch(1, k.x, k.y); } return; }
       if (P.mode === "ptr") { const y = Math.min(AH - 1, Math.max(0, p.y - TOP)); if (p.x !== ptrX || y !== ptrY) { ptrX = p.x; ptrY = y; guard(() => call("on_pointer", "move", ptrX, ptrY)); } return; }
       if (P.mode !== "legacy") return;
       const dx = p.x - P.sx, dy = p.y - P.sy;
@@ -2953,13 +2999,14 @@ function __gc() collect(); collect() end
     const endPtr = e => {
       if (e.pointerId !== P.id) return;
       const mode = P.mode, dur = performance.now() - P.t; clearTimeout(P.holdT); P.id = null; P.mode = "";
-      if (mode === "nav") {   // lepas kotak: atas = Home, kiri = Back, kanan = Recents (di perangkat: Back = Close, Home/Recents = Suspend; di simulator semuanya menghentikan program)
+      if (mode === "rot") { const inside = ROT.inside; ROT.down = ROT.inside = false; if (inside && running && !rotBusy) rotate(); }   // lepas di tombol rotate = putar orientasi
+      else if (mode === "nav") {   // lepas kotak: atas = Home, kiri = Back, kanan = Recents (di perangkat: Back = Close, Home/Recents = Suspend; di simulator semuanya menghentikan program)
         const q = opos(e), act = navPick(q.x - P.sx, q.y - P.sy); NAV.drag = false; NAV.dx = NAV.dy = 0;
         if (act && running) { say(act === 2 ? "Navigasi: Back (di perangkat = Close aplikasi): program ditutup." : act === 1 ? "Navigasi: Home (di perangkat = Suspend ke Home): program dihentikan." : "Navigasi: Recents (di perangkat = Suspend lalu buka Recents): program dihentikan."); stop(); }
       }
       else if (mode === "bar") { }
-      else if (mode === "title") { if (P.sx >= 268 && running) { say("Bar judul: tombol tutup (x): program ditutup (di perangkat membuka dialog Suspend/Close)."); stop(); } }
-      else if (mode === "kb") { const q = opos(e); kbTouch(2, q.x, q.y); }
+      else if (mode === "title") { }   // firmware: tombol x bar judul tidak lagi berfungsi (keluar lewat handle navigasi)
+      else if (mode === "kb") { const q = kbPos(opos(e)); kbTouch(2, q.x, q.y); }
       else if (mode === "ptr") { ptrDownApp = false; guard(() => call("on_pointer", "up", ptrX, ptrY)); }
       else if (mode === "legacy") {
         if (P.hold) setSw(false);
@@ -3140,6 +3187,23 @@ function __gc() collect(); collect() end
         return PO(e, "screen.rel", 1, ax);
       },
       gbox: (n, k) => { n = Sx(n, "screen.box", 1); const b = boxOf(n); if (!b) throw argErr("screen.box", 1, "unknown element"); return [b.x, b.y, b.w, b.h][k - 1]; },
+      // screen.width()/height(): area aplikasi menurut orientasi aktif (320x192 landscape / 240x272 potret)
+      gw: () => LW, gh: () => AH, gori: () => portrait ? "portrait" : "landscape", gport: () => portrait,
+      // screen.split(main_id, side_id, size [, size_portrait [, gap]]) -> is_portrait (screenSplit di app_lua.cpp):
+      // landscape: panel samping di KANAN selebar size; potret: panel samping pindah ke BAWAH setinggi size_portrait (default = size). Tanpa menggambar.
+      gsplit: (mainId, sideId, size, sizeP, gap) => {
+        const fn = "screen.split"; mainId = Sx(mainId, fn, 1); sideId = Sx(sideId, fn, 2);
+        const gp = Q((gap === undefined || gap === null) ? 0 : NI(gap, fn, 5), 0, 200);
+        if (!portrait) {
+          const sz = Q(PX(size, fn, 3), 0, LW - gp);
+          storeMark(sideId, { x: LW - sz, y: 0, w: sz, h: AH }); storeMark(mainId, { x: 0, y: 0, w: LW - sz - gp, h: AH });
+        } else {
+          const hasP = !(sizeP === undefined || sizeP === null);
+          const sz = Q(PY(hasP ? sizeP : size, fn, hasP ? 4 : 3), 0, AH - gp);
+          storeMark(sideId, { x: 0, y: AH - sz, w: LW, h: sz }); storeMark(mainId, { x: 0, y: 0, w: LW, h: AH - sz - gp });
+        }
+        return portrait;
+      },
       ptr: i => { ptrReq = performance.now(); return i === 1 ? ptrDownApp : i === 2 ? ptrX : ptrY; },   // input.touch: koordinat sentuhan real-time
       touch: p => { p = N(p, "input.touch", 1); if (!(p >= 1 && p <= 4)) throw argErr("input.touch", 1, "pad must be 1..4"); return padDown[p - 1]; },
       sw: () => swDown, millis: () => Math.floor(performance.now() - t0) >>> 0,
@@ -3258,7 +3322,7 @@ function __gc() collect(); collect() end
       if (/unreachable|memory access out of bounds|^abort|RuntimeError/i.test(m)) return "mesin Lua simulator berhenti tak terduga (" + m + "); biasanya akibat memori habis atau rekursi terlalu dalam";
       return m; };
     function stop(quiet) {
-      NAV.drag = false; NAV.dx = NAV.dy = 0;
+      NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false;
       runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
       if (eng) { try { eng.global.close(); } catch (e) {} eng = null; }
       ledAuto(); if (!quiet) setState("Berhenti");
@@ -3297,10 +3361,11 @@ function __gc() collect(); collect() end
         const runner = eng.global.get("__run"), dsp = eng.global.get("__call");
         eng.global.set("__run", undefined); eng.global.set("__call", undefined);   // disembunyikan dari program
         loader.set(93);
-        disp = dsp; running = true; t0 = lastAct = fT0 = performance.now(); keeps = 0; fN = 0; fMs = 0; G.last = -1;
+        luaPortrait = portrait; disp = dsp; running = true;   // geometri awal sudah benar sejak kode level-atas (applyOrientation di appLuaStart): tanpa on_resize saat mulai
+        t0 = lastAct = fT0 = performance.now(); keeps = 0; fN = 0; fMs = 0; G.last = -1;
         runner(code);
         if (typeof eng.global.get("draw") !== "function") throw new Error("draw() tidak ditemukan");
-        const cbs = ["on_touch", "on_sw", "on_swipe", "on_encoder", "on_text", "on_pointer"].filter(n => typeof eng.global.get(n) === "function");
+        const cbs = ["on_touch", "on_sw", "on_swipe", "on_encoder", "on_text", "on_pointer", "on_resize"].filter(n => typeof eng.global.get(n) === "function");
         hasPtrCb = cbs.includes("on_pointer");
         loader.set(98); await loader.done();
         if (my !== runId) return;
@@ -3314,7 +3379,9 @@ function __gc() collect(); collect() end
       if (ts - lastF < 33) return;
       lastF = ts;
       if (kbOpen) { kbTick(); if (!kb) return; kbDraw(); blitKb(); return; }   // keyboard terbuka: layar program dijeda, tampilkan keyboard virtual
-      appBegin();   // appLuaDraw(): latar + bar judul sistem, lalu draw()
+      // appLuaSetOrientation(): bila orientasi berubah, on_resize(width, height, orientation) dipanggil SEKALI sebelum draw() berikutnya
+      if (luaPortrait !== portrait) { luaPortrait = portrait; guard(() => call("on_resize", LW, AH, portrait ? "portrait" : "landscape")); if (!running) return; }
+      appBegin();   // appFrameBegin() + appLuaDraw(): permukaan hitam + bar judul sistem, lalu draw()
       if ($("simDev").checked && ts - lastAct > 120000) { say("Tidak ada interaksi 120 dtk: program ditutup (panggil app.keep_alive() agar tetap berjalan)."); stop(); return; }
       const t1 = performance.now();
       try { if (call("draw") === false) throw new Error("draw() tidak ditemukan"); } catch (e) { fail(e); return; }
@@ -3345,11 +3412,39 @@ function __gc() collect(); collect() end
     document.addEventListener("keydown", e => { if (isOpen && e.key === "Escape") { e.preventDefault(); closeSim(); } });
     window.addEventListener("resize", () => { if (isOpen) sizeStrip(); });
     window.addEventListener("orientationchange", () => setTimeout(() => { if (isOpen) sizeStrip(); }, 200));
-    $("simTheme").addEventListener("change", () => { setTheme(+$("simTheme").value); if (!running) { rgbBuf.set(BG); blit(); } });
+    $("simTheme").addEventListener("change", () => { setTheme(+$("simTheme").value); if (!running) idle(); });
     $("simRun").addEventListener("click", run);
     $("simStop").addEventListener("click", () => { stop(); say("■ Dihentikan."); });
     $("simReset").addEventListener("click", () => { editor.session.setValue(DEFAULT_CODE); });
     $("simStoreApply").addEventListener("click", storeLoad);
+    // ---------- Orientasi: landscape <-> potret (lcdOrient di INO; tersimpan seperti prefs "lcdori") ----------
+    const setOri = p => {
+      portrait = !!p; LW = portrait ? 240 : 320; LH = portrait ? 320 : 240; NAVT = LH - NAVH; AH = NAVT - TOP; gW = LW; gBuf = rgbBuf;
+      oled.width = LW; oled.height = LH; img = portrait ? imgP : imgL;
+      $("oledWrap").classList.toggle("port", portrait);
+      try { localStorage.setItem("vynSimOri", portrait ? "1" : "0"); } catch (e) {}
+    };
+    // Animasi putar (rotateService): tampilan diputar 90 derajat, lalu layout baru muncul dengan pemudaran singkat. Aplikasi menggambar ulang & menerima on_resize.
+    const rotate = () => {
+      if (rotBusy) return;
+      if (kbOpen || kbPend) { say("Putar layar tidak tersedia saat keyboard virtual terbuka.", true); return; }
+      rotBusy = true; resetPointer();
+      const to = !portrait, reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
+      let done = false;
+      const finish = () => {
+        if (done) return; done = true;
+        setOri(to);
+        if (!running) idle();
+        if (oled.animate && !reduce) oled.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
+        say(`⟳ Layar diputar: ${to ? "potret (area aplikasi 240×272)" : "landscape (area aplikasi 320×192)"}.`);
+        rotBusy = false;
+      };
+      if (!oled.animate || reduce) { finish(); return; }
+      const a = oled.animate([{ transform: "rotate(0deg)" }, { transform: `rotate(${to ? 90 : -90}deg)` }], { duration: 380, easing: "ease-in-out" });
+      a.onfinish = finish; a.oncancel = finish; setTimeout(finish, 600);
+    };
+    $("simRotate").addEventListener("click", rotate);
+    try { if (localStorage.getItem("vynSimOri") === "1") setOri(true); } catch (e) {}
     blit();
     return { say };
   })();
