@@ -78,7 +78,7 @@ function on_touch(pad, touched)
 end
 ```
 
-Callback selain `draw()` opsional. Hindari loop tak berujung dan pekerjaan panjang di callback. Setiap pemanggilan dibatasi sekitar 30.000 instruksi Lua, dan seluruh state interpreter memiliki batas alokasi 48 KiB. Bila program melewati batas atau melempar error, firmware menghentikan aplikasi dan kembali ke menu aplikasinya.
+Callback selain `draw()` opsional (termasuk `on_resize(width, height, orientation)`, dipanggil saat pengguna memutar orientasi; lihat bagian *Orientasi layar*). Hindari loop tak berujung dan pekerjaan panjang di callback. Setiap pemanggilan dibatasi sekitar 30.000 instruksi Lua, dan seluruh state interpreter memiliki batas alokasi 48 KiB. Bila program melewati batas atau melempar error, firmware menghentikan aplikasi dan kembali ke menu aplikasinya.
 
 ## Bahasa dasar
 
@@ -128,7 +128,7 @@ Kategori API:
 | Aktuator (perintah) | LED RGB, buzzer | `vyn.request` dengan params |
 | Event input | `on_touch`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_pointer` | callback (format sudah kanonik) |
 | Layanan platform | `storage`, `keyboard.request`, `app.keep_alive`, metadata `app` | tabel masing-masing; bukan data hardware |
-| Permukaan gambar | `screen.*` (kanvas warna 320x192; posisi berupa piksel atau ekspresi relatif) | tabel `screen`; ukuran juga ada di `device.info` |
+| Permukaan gambar | `screen.*` (kanvas warna 320x192 landscape atau 240x272 potret; posisi berupa piksel atau ekspresi relatif) | tabel `screen`; ukuran juga ada di `device.info` |
 
 ### `vyn.request(resource [, params])`
 
@@ -206,7 +206,7 @@ Menambah resource baru berarti: (1) tambah entri di tabel skema `src/vyn_api.cpp
 
 ### Layar LCD dan sistem posisi
 
-Area gambar aplikasi adalah **320×192 piksel** berwarna (RGB), di antara dua bar sistem pada layar fisik 320×240. Di atasnya ada bar judul setinggi 24 piksel (nama aplikasi dan tombol tutup), dan di bawahnya ada **bar navigasi kosong setinggi 24 piksel** (setinggi kotak navigasi) yang berisi kotak navigasi sistem; keduanya digambar firmware. Koordinat `(0, 0)` Lua berada tepat di bawah bar judul, dan titik paling bawah adalah `y = 191`. Ini adalah batas resolusi virtual aplikasi: semua yang berada di luar area (termasuk di atas kedua bar) dipotong, dan sentuhan di kedua bar tidak diteruskan ke Lua. Jangan menaruh tombol atau elemen penting di dekat `y = 191` yang membutuhkan area di bawahnya; gunakan `screen.height()` atau ekspresi relatif seperti `"100%-8"` agar tata letak mengikuti tinggi area. Warna berupa bilangan bulat `0xRRGGBB` (lihat `screen.rgb` dan `screen.hsv`); bila argumen warna dihilangkan dipakai warna pena (`screen.color`, default putih di awal tiap frame).
+Area gambar aplikasi berwarna (RGB) dan **ukurannya mengikuti orientasi layar**: **320×192 piksel** pada landscape (layar 320×240) atau **240×272 piksel** pada potret (layar 240×320). Pengguna memutar orientasi lewat tombol *rotate* di kanan bar navigasi, sehingga **program tidak boleh mengasumsikan ukuran tetap**: baca `screen.width()` / `screen.height()` atau pakai ekspresi relatif dan `screen.split` (lihat *Orientasi layar* di bawah). Di bawah ini angka 320×192 adalah ukuran landscape. Area itu berada di antara dua bar sistem. Di atasnya ada bar judul setinggi 24 piksel (nama aplikasi dan tombol tutup), dan di bawahnya ada **bar navigasi kosong setinggi 24 piksel** (setinggi kotak navigasi) yang berisi kotak navigasi sistem; keduanya digambar firmware. Koordinat `(0, 0)` Lua berada tepat di bawah bar judul, dan titik paling bawah adalah `screen.height() - 1` (`y = 191` pada landscape, `y = 271` pada potret). Ini adalah batas resolusi virtual aplikasi: semua yang berada di luar area (termasuk di atas kedua bar) dipotong, dan sentuhan di kedua bar tidak diteruskan ke Lua. Jangan menaruh tombol atau elemen penting di dekat tepi bawah yang membutuhkan area di bawahnya; gunakan `screen.height()` atau ekspresi relatif seperti `"100%-8"` agar tata letak mengikuti tinggi area. Warna berupa bilangan bulat `0xRRGGBB` (lihat `screen.rgb` dan `screen.hsv`); bila argumen warna dihilangkan dipakai warna pena (`screen.color`, default putih di awal tiap frame).
 
 #### Dua cara menentukan posisi dan ukuran
 
@@ -228,7 +228,7 @@ Ekspresi adalah jumlah atau selisih beberapa **suku**, misalnya `"100%-8"` atau 
 | Suku | Arti |
 |---|---|
 | `12`, `12.5`, `12px` | Piksel. Sufiks `px` opsional. |
-| `50%` | Persen dari panjang sumbu argumen itu: argumen x dan lebar memakai lebar layar (320), argumen y dan tinggi memakai tinggi area (192), radius memakai sisi layar terpendek (192). |
+| `50%` | Persen dari panjang sumbu argumen itu: argumen x dan lebar memakai lebar layar (`screen.width()`: 320 landscape / 240 potret), argumen y dan tinggi memakai tinggi area (`screen.height()`: 192 landscape / 272 potret), radius memakai sisi layar terpendek. |
 | `50%w`, `50%h` | Memaksa persen dari lebar atau tinggi layar, apa pun posisi argumennya. Berguna untuk tinggi yang sebanding dengan lebar, misalnya kotak persegi: `screen.rect(10, 10, "30%w", "30%w")`. |
 | `50%@kartu.w` | Persen dari satu properti elemen lain. |
 | `@kartu.right` | Nilai satu properti elemen lain. |
@@ -249,7 +249,7 @@ Elemen yang bisa diacu:
 
 | Nama | Isi |
 |---|---|
-| `screen` | Seluruh area gambar: `0, 0, 320, 192`. |
+| `screen` | Seluruh area gambar: `0, 0, screen.width(), screen.height()` (320×192 landscape, 240×272 potret). |
 | `prev` | Elemen yang **terakhir digambar** pada frame ini (awal frame = seluruh layar). |
 | nama buatan | Elemen yang diberi nama lewat `screen.name(...)` atau didaftarkan lewat `screen.mark(...)`. |
 
@@ -314,6 +314,82 @@ function draw()
 end
 ```
 
+#### Orientasi layar: landscape dan potret
+
+Layar bisa diputar antara **landscape (320×192)** dan **potret (240×272)** oleh pengguna (tombol rotate di kanan bar navigasi; perubahan diberi animasi putar). Cara kerjanya sama seperti Android/iOS atau HTML/CSS: firmware **tidak** menskalakan atau memutar gambar aplikasi, tetapi memberi aplikasi kanvas dengan ukuran baru, lalu **`draw()` dijalankan ulang dan aplikasi menyusun tata letak sendiri**. Pada frame pertama sesudah rotasi `draw()` sudah memakai ukuran baru. Perubahan yang perlu dipahami:
+
+- `screen.width()`, `screen.height()`, persen (`"50%"`), `@screen.*`, dan `screen.box("screen")` selalu mengikuti orientasi saat ini.
+- Koordinat `on_pointer` dan `input.pointer()` memakai sistem koordinat kanvas yang sama (potret: `x` 0..239, `y` 0..271), jadi hit-test yang memakai posisi relatif atau `screen.box(...)` tetap benar tanpa perubahan.
+- Elemen bernama dan `prev` dimulai ulang tiap frame, sehingga tata letak yang dihitung di `draw()` otomatis mengikuti orientasi.
+- Kode yang **menulis angka mentah** (`320`, `192`, `160`, `96`, `x = 300`) akan terpotong atau menumpuk di potret. Ganti dengan ekspresi relatif atau hitung dari `screen.width()` / `screen.height()`.
+- Ukuran huruf tetap 1..4 (font 6×8 dikali ukuran). Di potret lebar hanya 240 px: bila teks tidak muat, kecilkan `ukuran`, singkat teksnya, atau pindahkan ke baris berikutnya (`screen.text_width(teks, ukuran)` memberi lebar sebenarnya).
+
+**`on_resize(width, height, orientation)`** (opsional) dipanggil SEKALI saat orientasi berubah, sebelum `draw()` berikutnya. `width`/`height` adalah ukuran kanvas baru, `orientation` adalah `"landscape"` atau `"portrait"`. Gunakan untuk menghitung ulang state yang bergantung ukuran (posisi bola, grid permainan, tinggi gulir). Aplikasi yang tidak memerlukannya cukup menggambar berdasarkan ukuran terbaru di `draw()`.
+
+**`screen.split(main, side, size [, size_potret [, gap]])`** adalah padanan `flex-direction` yang berganti menurut orientasi. Ia mendaftarkan dua area bernama (tanpa menggambar) yang bisa diacu dengan `@nama.properti`:
+
+| Orientasi | Susunan |
+|---|---|
+| landscape | area `side` di **kanan**, lebar `size`; area `main` di kiri (sisanya) |
+| potret | area `side` pindah ke **bawah**, tinggi `size_potret` (bila dihilangkan = `size`); area `main` di atas (sisanya) |
+
+`size` boleh angka atau ekspresi; persen dihitung dari sumbu panel itu (lebar layar saat landscape, tinggi area saat potret). `gap` adalah jarak antar area dalam piksel (angka). Fungsi ini mengembalikan `true` bila potret.
+
+```lua
+-- Permainan dengan area bermain dan panel tombol:
+-- landscape: panel tombol di kanan (30% lebar); potret: panel tombol di bawah (25% tinggi)
+local score = 0
+
+function draw()
+  screen.clear(screen.rgb(10, 12, 24))
+  local portrait = screen.split("game", "ctrl", "30%", "25%", 4)
+
+  -- area permainan
+  screen.fill_round_rect("@game.left+4", "@game.top+4", "@game.w-8", "@game.h-8", 8, screen.rgb(24, 28, 56))
+  screen.align("center", "middle")
+  screen.text("@game.cx", "@game.cy", "Skor: " .. score, screen.rgb(255, 255, 255), portrait and 2 or 3)
+
+  -- panel kontrol: dua tombol, ditumpuk vertikal di landscape, berdampingan di potret
+  screen.align("left", "top")
+  if portrait then
+    screen.fill_round_rect("@ctrl.left+4", "@ctrl.top+4", "50%@ctrl.w-6", "@ctrl.h-8", 8, screen.rgb(40, 120, 200))
+  else
+    screen.fill_round_rect("@ctrl.left+4", "@ctrl.top+4", "@ctrl.w-8", "50%@ctrl.h-6", 8, screen.rgb(40, 120, 200))
+  end
+end
+
+function on_pointer(state, x, y)
+  if state == "down" then score = score + 1 end
+end
+```
+
+Catatan: ekspresi hanya mendukung `+` dan `-` (tanpa `/` atau `*`); pecahan ditulis sebagai persen elemen lain (`"50%@ctrl.w"`). Untuk hitungan lain, ambil ukuran dengan `screen.box("ctrl")` dan hitung di Lua:
+
+```lua
+local cx_, cy_, cw, ch = screen.box("ctrl")
+local half = cw // 2          -- lalu pakai angka piksel biasa
+```
+
+Pola umum tanpa `screen.split`:
+
+```lua
+function draw()
+  local W, H = screen.width(), screen.height()
+  if screen.is_portrait() then
+    -- susunan vertikal: judul, konten, tombol di bawah
+  else
+    -- susunan horizontal: konten kiri, tombol di kanan
+  end
+end
+
+function on_resize(w, h, orientation)
+  -- reset state yang bergantung ukuran, mis. posisi bola
+  ball_x, ball_y = w // 2, h // 2
+end
+```
+
+Yang dilakukan firmware (bukan aplikasi): bar judul 24 px di atas dan bar navigasi 24 px di bawah (handle + tombol rotate) tetap digambar sistem dan otomatis menyesuaikan lebar; orientasi disimpan dan dipulihkan saat perangkat dinyalakan; layar sistem yang belum punya tata letak potret (Home, chat, dsb.) ditampilkan dalam mode kompatibilitas berskala 75% di tengah layar.
+
 #### Fungsi gambar
 
 | Fungsi | Penggunaan |
@@ -334,8 +410,11 @@ end
 | `screen.color(warna)` | Menetapkan warna pena. |
 | `screen.rgb(r, g, b)` | Menghasilkan warna dari komponen 0..255. |
 | `screen.hsv(h, s, v)` | Menghasilkan warna dari `h` 0..359, `s` dan `v` 0..100. |
-| `screen.width()` | Menghasilkan `320`. |
-| `screen.height()` | Menghasilkan `192`. |
+| `screen.width()` | Lebar area gambar saat ini: `320` (landscape) atau `240` (potret). |
+| `screen.height()` | Tinggi area gambar saat ini: `192` (landscape) atau `272` (potret). |
+| `screen.orientation()` | `"landscape"` atau `"portrait"`. |
+| `screen.is_portrait()` | `true` bila layar sedang potret. |
+| `screen.split(main, side, size [, size_potret [, gap]])` | Membagi layar menjadi dua area bernama yang berganti susunan menurut orientasi (lihat *Orientasi layar*). |
 
 Argumen warna adalah bilangan bulat `0xRRGGBB` dan bukan posisi, jadi tidak menerima ekspresi. Radius `r` pada `round_rect` dan `circle` menerima ekspresi (persen dihitung dari sisi layar terpendek); ukuran huruf `ukuran` tetap bilangan bulat 1..4.
 
@@ -401,13 +480,13 @@ Argumen `on_pointer`:
 | Argumen | Isi |
 |---|---|
 | `state` | `"down"` saat jari menyentuh, `"move"` saat posisinya berubah, `"up"` saat jari diangkat. |
-| `x`, `y` | Koordinat piksel di **area aplikasi**: `x` 0..319, `y` 0..191. Titik `(0, 0)` berada tepat di bawah bar judul sistem, sama dengan koordinat `screen.*`. Pada `"up"` yang dikirim adalah posisi terakhir jari. |
+| `x`, `y` | Koordinat piksel di **area aplikasi**: `x` 0..`screen.width()-1`, `y` 0..`screen.height()-1` (landscape 0..319 × 0..191, potret 0..239 × 0..271). Titik `(0, 0)` berada tepat di bawah bar judul sistem, sama dengan koordinat `screen.*`. Pada `"up"` yang dikirim adalah posisi terakhir jari. |
 
 Di mode pointer, layar **tidak lagi berperan sebagai SW dan pad touch**: ketuk tidak menjadi klik SW, tahan tidak menjadi tahan SW, seret vertikal tidak menjadi `on_encoder`, dan usap horizontal tidak menjadi `on_swipe`. Seluruh sentuhan di area aplikasi dikirim apa adanya sebagai koordinat dan status tekan. Hal yang tetap dimiliki sistem:
 
 - Bar judul (24 px teratas): mengetuk tombol x di kanan membuka dialog Suspend/Close.
 - Pad touch fisik, tombol SW fisik, dan encoder fisik tetap mengirim `on_touch`, `on_sw`, `on_swipe`, dan `on_encoder` seperti biasa.
-- Handle navigasi sistem dan keyboard virtual tetap menang atas aplikasi.
+- Handle navigasi sistem, tombol *rotate* di kanan bar navigasi, dan keyboard virtual tetap menang atas aplikasi.
 
 Aplikasi yang tidak memakai `on_pointer` maupun `input.pointer()` berperilaku seperti sebelumnya (ketuk = SW, seret = encoder, usap = swipe).
 
