@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VynWatch Firmware Uploader</title>
+<style>
+  :root {
+    --bg: #f2f2f7; --panel: #ffffff; --raised: #eeeef1; --line: #d6d6da;
+    --txt: #000000; --sub: #6c6c70; --acc: #007aff; --ok: #248a3d; --warn: #b26a00; --err: #d70015;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000; --panel: #1c1c1e; --raised: #2c2c2e; --line: #38383a;
+      --txt: #ffffff; --sub: #8e8e93; --acc: #0a84ff; --ok: #30d158; --warn: #ff9f0a; --err: #ff453a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--txt);
+    font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 30px; margin: 8px 0 4px; letter-spacing: -.3px; }
+  .lead { color: var(--sub); margin: 0 0 20px; }
+  .card { background: var(--panel); border-radius: 16px; padding: 16px; margin: 0 0 16px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--sub); margin: 0 0 12px; font-weight: 600; }
+  label { display: block; font-size: 13px; color: var(--sub); margin: 12px 0 4px; }
+  input[type=text], input[type=email], input[type=password] {
+    width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--raised); color: var(--txt); font: inherit;
+  }
+  input:focus { outline: 2px solid var(--acc); outline-offset: 1px; }
+  button {
+    font: inherit; font-weight: 600; border: 0; border-radius: 12px; padding: 12px 18px;
+    background: var(--acc); color: #fff; cursor: pointer;
+  }
+  button.secondary { background: var(--raised); color: var(--acc); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row.end { justify-content: flex-end; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--sub); font-size: 14px; }
+  .kv { display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .kv:last-child { border-bottom: 0; }
+  .kv span:last-child { color: var(--sub); text-align: right; word-break: break-all; }
+  #drop {
+    border: 2px dashed var(--line); border-radius: 14px; padding: 28px 16px; text-align: center;
+    color: var(--sub); cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  #drop.over { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 10%, transparent); color: var(--txt); }
+  #drop strong { color: var(--txt); display: block; font-size: 17px; margin-bottom: 4px; }
+  .checks { list-style: none; padding: 0; margin: 14px 0 0; font-size: 14px; }
+  .checks li { padding: 3px 0; }
+  .checks .ok { color: var(--ok); } .checks .warn { color: var(--warn); } .checks .err { color: var(--err); }
+  progress { width: 100%; height: 8px; border-radius: 4px; accent-color: var(--acc); }
+  #log { font-size: 14px; color: var(--sub); margin-top: 10px; min-height: 1.4em; }
+  #log.err { color: var(--err); } #log.ok { color: var(--ok); }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Firmware uploader</h1>
+  <p class="lead">Publishes a compiled ESP32-S3 firmware (.bin) for over-the-air updates of VynWatch.</p>
+
+  <div class="card">
+    <h2>Published now</h2>
+    <div id="pub"><span class="muted">Loading…</span></div>
+  </div>
+
+  <div class="card">
+    <h2>1 · Firmware file</h2>
+    <div id="drop" tabindex="0">
+      <strong>Drop the .bin here</strong>
+      or click to choose a file, or paste it with Ctrl+V
+      <input id="file" type="file" accept=".bin,application/octet-stream" class="hide">
+    </div>
+    <div id="fileInfo" class="hide" style="margin-top:14px">
+      <div class="kv"><span>File</span><span id="fName"></span></div>
+      <div class="kv"><span>Size</span><span id="fSize"></span></div>
+      <div class="kv"><span>MD5</span><span id="fMd5"></span></div>
+      <ul class="checks" id="checks"></ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2 · Publish</h2>
+    <p class="muted" style="margin:0 0 12px">The upload date is stamped by the server and becomes the version: watches whose stored date matches it are up to date.</p>
+    <progress id="bar" max="100" value="0" class="hide"></progress>
+    <div class="row end" style="margin-top:8px"><button id="publish" disabled>Publish firmware</button></div>
+    <div id="log"></div>
+  </div>
+</main>
+
+<script>
+'use strict';
+// ---- Configuration -------------------------------------------------------------------------------------------------
+const DB = 'https://vynai-app-store-69306-default-rtdb.firebaseio.com';
+const CHUNK_CHARS = 524288;          // Base64 characters per RTDB value (multiple of 4); must match the rules and the app
+const MIN_BYTES = 100000, MAX_BYTES = 16 * 1024 * 1024, MAX_CHUNKS = 48;   // the real limit is the watch's OTA slot; the watch reports it if the file is too big
+
+// ---- Small helpers -------------------------------------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const fmtMB = n => (n / 1048576).toFixed(2) + ' MB';
+const fmtDate = ms => new Date(ms).toLocaleString();
+function say(msg, cls) { const l = $('log'); l.textContent = msg; l.className = cls || ''; }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// MD5 (WebCrypto has none). bytes: Uint8Array -> lowercase hex.
+function md5(bytes) {
+  const K = new Uint32Array(64);
+  for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+  const R = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  const len = bytes.length, total = (((len + 8) >> 6) + 1) * 64;
+  const buf = new Uint8Array(total); buf.set(bytes); buf[len] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(total - 8, (len << 3) >>> 0, true);
+  dv.setUint32(total - 4, Math.floor(len / 536870912), true);
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  const M = new Uint32Array(16);
+  for (let off = 0; off < total; off += 64) {
+    for (let j = 0; j < 16; j++) M[j] = dv.getUint32(off + j * 4, true);
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F, g;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) & 15; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) & 15; }
+      else { F = C ^ (B | ~D); g = (7 * i) & 15; }
+      F = (F + A + K[i] + M[g]) >>> 0;
+      A = D; D = C; C = B;
+      const s = R[(i >> 4) * 4 + (i & 3)];
+      B = (B + ((F << s) | (F >>> (32 - s)))) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+  }
+  const out = new DataView(new ArrayBuffer(16));
+  out.setUint32(0, a0, true); out.setUint32(4, b0, true); out.setUint32(8, c0, true); out.setUint32(12, d0, true);
+  let hex = '';
+  for (let i = 0; i < 16; i++) hex += out.getUint8(i).toString(16).padStart(2, '0');
+  return hex;
+}
+
+function toBase64(bytes) {
+  const STEP = 24576;                       // multiple of 3, so only the final piece carries '=' padding
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += STEP) parts.push(btoa(String.fromCharCode.apply(null, bytes.subarray(i, i + STEP))));
+  return parts.join('');
+}
+
+// ---- Realtime Database (REST) --------------------------------------------------------------------------------------
+const REQ_TIMEOUT_MS = 90000;
+async function db(method, path, body) {
+  const qi = path.indexOf('?');   // query (mis. ?shallow=true) harus SETELAH .json
+  const url = DB + '/' + (qi < 0 ? path : path.slice(0, qi)) + '.json' + (qi < 0 ? '' : path.slice(qi));
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), REQ_TIMEOUT_MS);
+  let r;
+  try {
+    r = await fetch(url, { method, body: payload, signal: ctl.signal });
+  } catch (e) {
+    const kb = payload ? Math.round(payload.length / 1024) + ' KB' : 'no body';
+    throw new Error((e.name === 'AbortError' ? 'timeout after ' + REQ_TIMEOUT_MS / 1000 + 's' : 'no response from server (' + (navigator.onLine ? 'connection dropped or blocked' : 'browser is offline') + ')') +
+      ' on ' + method + ' /' + path + ' [' + kb + ']');
+  } finally { clearTimeout(timer); }
+  if (!r.ok) {
+    const t = await r.text().catch(() => '');
+    throw new Error('HTTP ' + r.status + ' on ' + method + ' /' + path + (r.status === 401 || r.status === 403 ? ' (permission denied: publish the new rules first)' : '') + (t && r.status !== 401 ? ' ' + t.slice(0, 120) : ''));
+  }
+  return r.json();
+}
+
+// Dipanggil saat upload gagal: bedakan "database tidak terjangkau" vs "hanya tulis besar yang gagal"
+async function diagnose() {
+  try { await db('GET', 'firmware/meta'); }
+  catch (e) { return 'Reading the database fails too, so it is not reachable at all: check internet, VPN/ad-blocker, or whether the Firebase project is over quota or disabled.'; }
+  return 'Reading still works, so only the big writes fail: the connection is dropped mid-upload (weak/hotspot connection, firewall or antivirus), or a rule rejects the chunk.';
+}
+
+async function loadPublished() {
+  try {
+    const m = await db('GET', 'firmware/meta');
+    if (!m) { $('pub').innerHTML = '<span class="muted">Nothing published yet.</span>'; return; }
+    $('pub').innerHTML =
+      '<div class="kv"><span>File</span><span>' + esc(m.name || '—') + '</span></div>' +
+      '<div class="kv"><span>Version (upload date)</span><span>' + esc(fmtDate(m.uploadedAt)) + '</span></div>' +
+      '<div class="kv"><span>Size</span><span>' + esc(fmtMB(m.size)) + '</span></div>' +
+      '<div class="kv"><span>MD5</span><span>' + esc(m.md5) + '</span></div>';
+  } catch (e) {
+    $('pub').innerHTML = '<span class="muted">Could not read the database (' + esc(e.message) + ').</span>';
+  }
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// ---- File selection (choose / drag & drop / paste) ------------------------------------------------------------------
+let fw = null;   // { name, bytes, md5, ok }
+
+function addCheck(list, cls, text) { const li = document.createElement('li'); li.className = cls; li.textContent = (cls === 'ok' ? '✓ ' : cls === 'warn' ? '! ' : '✗ ') + text; list.appendChild(li); }
+
+async function takeFile(file) {
+  if (!file) return;
+  fw = null; updatePublish(); say('');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const checks = $('checks'); checks.innerHTML = '';
+  let ok = true;
+  $('fName').textContent = file.name || 'pasted.bin';
+  $('fSize').textContent = fmtMB(bytes.length) + ' (' + bytes.length.toLocaleString() + ' bytes)';
+  $('fMd5').textContent = md5(bytes);
+  $('fileInfo').classList.remove('hide');
+
+  if (bytes.length < MIN_BYTES) { addCheck(checks, 'err', 'Too small to be a full application image.'); ok = false; }
+  else if (bytes.length > MAX_BYTES) { addCheck(checks, 'err', 'Larger than 16 MB, which no ESP32-S3 flash slot can hold.'); ok = false; }
+  else addCheck(checks, 'ok', 'Size is within the limit.');
+
+  if (bytes[0] !== 0xE9) { addCheck(checks, 'err', 'Not an ESP image (first byte should be 0xE9).'); ok = false; }
+  else {
+    const dv = new DataView(bytes.buffer);
+    const chip = dv.getUint16(12, true);
+    if (chip !== 9) { addCheck(checks, 'err', 'Built for a different chip (id ' + chip + '); the watch needs ESP32-S3.'); ok = false; }
+    else addCheck(checks, 'ok', 'Built for ESP32-S3.');
+    const appMagic = bytes.length > 36 ? dv.getUint32(32, true) : 0;
+    const merged = bytes.length > 0x8002 && bytes[0x8000] === 0xAA && bytes[0x8001] === 0x50;
+    if (merged) { addCheck(checks, 'err', 'This is a merged flash image (bootloader + partitions). Use the plain "<sketch>.ino.bin" instead.'); ok = false; }
+    else if (appMagic !== 0xABCD5432) { addCheck(checks, 'err', 'Not an application image (bootloader or partition table?). Use the plain "<sketch>.ino.bin".'); ok = false; }
+    else if (!merged) addCheck(checks, 'ok', 'Application image.');
+  }
+  if (Math.ceil(bytes.length * 4 / 3 / CHUNK_CHARS) > MAX_CHUNKS) { addCheck(checks, 'err', 'Needs more than ' + MAX_CHUNKS + ' chunks.'); ok = false; }
+
+  fw = { name: file.name || 'firmware.bin', bytes, md5: $('fMd5').textContent, ok };
+  updatePublish();
+}
+
+const drop = $('drop');
+drop.addEventListener('click', () => $('file').click());
+drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+$('file').addEventListener('change', e => { takeFile(e.target.files[0]); e.target.value = ''; });
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => takeFile(e.dataTransfer.files[0]));
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files[0]) takeFile(e.dataTransfer.files[0]); });
+document.addEventListener('paste', e => {
+  const f = e.clipboardData && e.clipboardData.files && e.clipboardData.files[0];
+  if (f) { e.preventDefault(); takeFile(f); }
+});
+
+// ---- Publish ------------------------------------------------------------------------------------------------------
+let busy = false;
+function updatePublish() { $('publish').disabled = busy || !fw || !fw.ok; }
+
+async function withRetry(fn, what) {
+  let last;
+  for (let i = 0; i < 4; i++) {
+    try { return await fn(); }
+    catch (e) {
+      last = e;
+      if (/^HTTP (401|403)/.test(e.message)) break;          // izin ditolak: mengulang tidak membantu
+      if (i < 3) { say((what || 'Request') + ' failed (' + e.message + '), retry ' + (i + 1) + '/3…', 'err'); await sleep(1000 * (i + 1)); }
+    }
+  }
+  throw last;
+}
+
+async function publish() {
+  if (busy || !fw || !fw.ok) return;
+  busy = true; updatePublish();
+  const bar = $('bar'); bar.classList.remove('hide'); bar.value = 0;
+  try {
+    const b64 = toBase64(fw.bytes);
+    const n = Math.ceil(b64.length / CHUNK_CHARS);
+
+    say('Hiding the current version while uploading…');
+    await withRetry(() => db('DELETE', 'firmware/meta'), 'Hide current version');     // watches never see a half-written upload
+
+    for (let i = 0; i < n; i++) {
+      say('Uploading part ' + (i + 1) + ' of ' + n + '…');
+      const piece = b64.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS);
+      await withRetry(() => db('PUT', 'firmware/chunks/c' + i, piece), 'Part ' + (i + 1) + '/' + n);
+      bar.value = Math.round((i + 1) / n * 95);
+    }
+
+    say('Cleaning up old parts…');
+    const keys = await withRetry(() => db('GET', 'firmware/chunks?shallow=true'), 'List parts');
+    if (keys) for (const k of Object.keys(keys)) {
+      const idx = /^c(\d+)$/.test(k) ? +k.slice(1) : -1;
+      if (idx < 0 || idx >= n) await withRetry(() => db('DELETE', 'firmware/chunks/' + k), 'Cleanup');
+    }
+
+    say('Publishing…');
+    await withRetry(() => db('PUT', 'firmware/meta', {
+      name: fw.name.slice(0, 120), size: fw.bytes.length, md5: fw.md5, chunks: n,
+      uploadedAt: { '.sv': 'timestamp' }          // server time = the version watches compare against
+    }), 'Publish');
+    bar.value = 100;
+    await loadPublished();
+    say('Published. Watches will see the update next time they open Software update.', 'ok');
+  } catch (e) {
+    say('Upload failed: ' + e.message + '. Checking the connection…', 'err');
+    const why = /\[\d+ KB\]/.test(e.message) ? await diagnose() : '';
+    say('Upload failed: ' + e.message + '. ' + why + ' The firmware is not published; run it again.', 'err');
+    loadPublished();
+  } finally {
+    busy = false; updatePublish();
+  }
+}
+
+$('publish').addEventListener('click', publish);
+loadPublished();
+</script>
+</body>
+</html>
