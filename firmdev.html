@@ -62,7 +62,7 @@
 <body>
 <main>
   <h1>Firmware uploader</h1>
-  <p class="lead">Publishes a compiled ESP32-S3 firmware (.bin) for over-the-air updates of VynWatch.</p>
+  <p class="lead">Publishes a compiled ESP32-S3 firmware (.bin) for over-the-air updates of VynWatch. A firmware is identified by its version, magic and MD5; a version that is not higher than the published one is rejected.</p>
 
   <div class="card">
     <h2>Published now</h2>
@@ -79,6 +79,8 @@
     <div id="fileInfo" class="hide" style="margin-top:14px">
       <div class="kv"><span>File</span><span id="fName"></span></div>
       <div class="kv"><span>Size</span><span id="fSize"></span></div>
+      <div class="kv"><span>Version</span><span id="fVer"></span></div>
+      <div class="kv"><span>Magic</span><span id="fMagic"></span></div>
       <div class="kv"><span>MD5</span><span id="fMd5"></span></div>
       <ul class="checks" id="checks"></ul>
     </div>
@@ -86,7 +88,7 @@
 
   <div class="card">
     <h2>2 · Publish</h2>
-    <p class="muted" style="margin:0 0 12px">The upload date is stamped by the server and becomes the version: watches whose stored date matches it are up to date.</p>
+    <p class="muted" style="margin:0 0 12px">The server stamps the release date. Watches compare version, magic and MD5 with the published ones to decide whether an update exists.</p>
     <progress id="bar" max="100" value="0" class="hide"></progress>
     <div class="row end" style="margin-top:8px"><button id="publish" disabled>Publish firmware</button></div>
     <div id="log"></div>
@@ -185,9 +187,11 @@ async function loadPublished() {
     if (!m) { $('pub').innerHTML = '<span class="muted">Nothing published yet.</span>'; return; }
     $('pub').innerHTML =
       '<div class="kv"><span>File</span><span>' + esc(m.name || '—') + '</span></div>' +
-      '<div class="kv"><span>Version (upload date)</span><span>' + esc(fmtDate(m.uploadedAt)) + '</span></div>' +
-      '<div class="kv"><span>Size</span><span>' + esc(fmtMB(m.size)) + '</span></div>' +
-      '<div class="kv"><span>MD5</span><span>' + esc(m.md5) + '</span></div>';
+      '<div class="kv"><span>Version</span><span>' + esc(m.version || '—') + '</span></div>' +
+      '<div class="kv"><span>Magic</span><span>' + esc(m.magic || '—') + '</span></div>' +
+      '<div class="kv"><span>MD5</span><span>' + esc(m.md5) + '</span></div>' +
+      '<div class="kv"><span>Release date</span><span>' + esc(fmtDate(m.uploadedAt)) + '</span></div>' +
+      '<div class="kv"><span>Size</span><span>' + esc(fmtMB(m.size)) + '</span></div>';
   } catch (e) {
     $('pub').innerHTML = '<span class="muted">Could not read the database (' + esc(e.message) + ').</span>';
   }
@@ -197,7 +201,57 @@ function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 // ---- File selection (choose / drag & drop / paste) ------------------------------------------------------------------
 let fw = null;   // { name, bytes, md5, ok }
 
-function addCheck(list, cls, text) { const li = document.createElement('li'); li.className = cls; li.textContent = (cls === 'ok' ? '✓ ' : cls === 'warn' ? '! ' : '✗ ') + text; list.appendChild(li); }
+function setCheck(li, cls, text) { li.className = cls; li.textContent = (cls === 'ok' ? '✓ ' : cls === 'warn' ? '! ' : '✗ ') + text; }
+function addCheck(list, cls, text) { const li = document.createElement('li'); setCheck(li, cls, text); list.appendChild(li); return li; }
+
+// ---- Firmware identity: version + magic (+ MD5) ----------------------------------------------------------------------
+// version: the sketch embeds the text  VYNFWVER|<version>|VYNFWEND  (VYN_FW_TAG in the .ino); it is stored verbatim in the .bin.
+// magic:   first 8 bytes of the ELF SHA-256 in the app descriptor (esp_app_desc_t, which starts with the magic word 0xABCD5432 at
+//          offset 32 of the image; the SHA-256 sits 144 bytes into it), as 16 hex characters. The watch reads the same bytes from its
+//          running partition (esp_ota_get_partition_description), so both sides compute the identical value.
+const VER_RE = /^[0-9]{1,5}(\.[0-9]{1,5}){0,3}$/;
+const TAG_START = Array.from('VYNFWVER|', c => c.charCodeAt(0)), TAG_END = Array.from('|VYNFWEND', c => c.charCodeAt(0));
+const MAGIC_OFFSET = 32 + 144;
+function readVersions(bytes) {   // every well-formed tag in the file (normally exactly one)
+  const found = [], first = TAG_START[0], last = bytes.length - TAG_START.length - TAG_END.length - 1;
+  outer: for (let i = bytes.indexOf(first); i >= 0 && i <= last; i = bytes.indexOf(first, i + 1)) {
+    for (let k = 1; k < TAG_START.length; k++) if (bytes[i + k] !== TAG_START[k]) continue outer;
+    let j = i + TAG_START.length, v = '';
+    while (j < bytes.length && j - i < 48 && bytes[j] !== 0x7C) v += String.fromCharCode(bytes[j++]);
+    for (let k = 0; k < TAG_END.length; k++) if (bytes[j + k] !== TAG_END[k]) continue outer;
+    found.push(v);
+  }
+  return found;
+}
+function readMagic(bytes) {
+  if (bytes.length < MAGIC_OFFSET + 8) return null;
+  let hex = '';
+  for (let i = 0; i < 8; i++) hex += bytes[MAGIC_OFFSET + i].toString(16).padStart(2, '0');
+  return hex;
+}
+function cmpVersion(a, b) {   // numeric per part: 15.12.10 > 15.12.7; a missing part counts as 0
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const u = x[i] || 0, v = y[i] || 0;
+    if (u !== v) return u < v ? -1 : 1;
+  }
+  return 0;
+}
+// Decide whether f may replace what is published. meta = firmware/meta (or null), f = { version, magic, md5 }.
+function judge(meta, f) {
+  if (!meta) return { ok: true, cls: 'ok', text: 'Nothing is published yet: this will be the first firmware.' };
+  const pv = typeof meta.version === 'string' ? meta.version : '';
+  if (pv === f.version && meta.magic === f.magic && meta.md5 === f.md5)
+    return { ok: false, cls: 'err', text: 'Identical to the published firmware (same version ' + pv + ', magic and MD5). Nothing to upload.' };
+  if (!pv) {
+    if (meta.md5 === f.md5) return { ok: false, cls: 'err', text: 'This exact file is already published (it has no version number yet).' };
+    return { ok: true, cls: 'warn', text: 'The published firmware has no version number (older publisher); it will be replaced by ' + f.version + '.' };
+  }
+  const c = cmpVersion(f.version, pv);
+  if (c === 0) return { ok: false, cls: 'err', text: 'Version ' + pv + ' is already published' + (meta.md5 === f.md5 ? '' : ' (different content)') + '. Raise VYN_FW_VERSION in the sketch and compile again.' };
+  if (c < 0) return { ok: false, cls: 'err', text: 'Version ' + f.version + ' is lower than the published ' + pv + '. Going back to an older version is not allowed.' };
+  return { ok: true, cls: 'ok', text: 'Newer than the published version ' + pv + '.' };
+}
 
 async function takeFile(file) {
   if (!file) return;
@@ -208,6 +262,7 @@ async function takeFile(file) {
   $('fName').textContent = file.name || 'pasted.bin';
   $('fSize').textContent = fmtMB(bytes.length) + ' (' + bytes.length.toLocaleString() + ' bytes)';
   $('fMd5').textContent = md5(bytes);
+  $('fVer').textContent = '—'; $('fMagic').textContent = '—';
   $('fileInfo').classList.remove('hide');
 
   if (bytes.length < MIN_BYTES) { addCheck(checks, 'err', 'Too small to be a full application image.'); ok = false; }
@@ -228,8 +283,37 @@ async function takeFile(file) {
   }
   if (Math.ceil(bytes.length * 4 / 3 / CHUNK_CHARS) > MAX_CHUNKS) { addCheck(checks, 'err', 'Needs more than ' + MAX_CHUNKS + ' chunks.'); ok = false; }
 
-  fw = { name: file.name || 'firmware.bin', bytes, md5: $('fMd5').textContent, ok };
+  let version = null, magic = null;
+  if (ok) {
+    const vs = Array.from(new Set(readVersions(bytes)));
+    if (vs.length === 0) { addCheck(checks, 'err', 'No version tag found in this firmware. Add VYN_FW_VERSION / VYN_FW_TAG to the sketch and compile again.'); ok = false; }
+    else if (vs.length > 1) { addCheck(checks, 'err', 'Several different version tags found (' + vs.join(', ') + ').'); ok = false; }
+    else if (!VER_RE.test(vs[0])) { addCheck(checks, 'err', 'Version "' + vs[0] + '" is not a dotted number such as 15.12.7.'); ok = false; }
+    else { version = vs[0]; $('fVer').textContent = version; addCheck(checks, 'ok', 'Version ' + version + '.'); }
+    magic = readMagic(bytes);
+    if (magic === null) { addCheck(checks, 'err', 'Image too short to hold an app descriptor.'); ok = false; }
+    else {
+      $('fMagic').textContent = magic;
+      if (/^0+$/.test(magic)) addCheck(checks, 'warn', 'The ELF SHA-256 in the app descriptor is empty, so the magic cannot tell builds apart (version and MD5 still can).');
+      else addCheck(checks, 'ok', 'Magic ' + magic + '.');
+    }
+  }
+
+  fw = { name: file.name || 'firmware.bin', bytes, md5: $('fMd5').textContent, version, magic, ok };
   updatePublish();
+  if (ok) judgePublished(fw, addCheck(checks, 'warn', 'Comparing with the published firmware…'));
+}
+
+// Compare with what is published right now and tell the person before they press Publish; publish() repeats this check.
+async function judgePublished(mine, li) {
+  try {
+    const v = judge(await db('GET', 'firmware/meta'), mine);
+    if (fw !== mine) return;                       // another file was chosen meanwhile
+    setCheck(li, v.cls, v.text);
+    if (!v.ok) { mine.ok = false; updatePublish(); }
+  } catch (e) {
+    if (fw === mine) setCheck(li, 'warn', 'Could not read the published firmware (' + e.message + '). It is checked again when publishing.');
+  }
 }
 
 const drop = $('drop');
@@ -268,6 +352,10 @@ async function publish() {
   busy = true; updatePublish();
   const bar = $('bar'); bar.classList.remove('hide'); bar.value = 0;
   try {
+    say('Checking the published firmware…');
+    const verdict = judge(await withRetry(() => db('GET', 'firmware/meta'), 'Check published firmware'), fw);   // fresh read: someone may have published meanwhile
+    if (!verdict.ok) { bar.classList.add('hide'); say('Rejected, nothing was uploaded: ' + verdict.text, 'err'); return; }
+
     const b64 = toBase64(fw.bytes);
     const n = Math.ceil(b64.length / CHUNK_CHARS);
 
@@ -291,7 +379,8 @@ async function publish() {
     say('Publishing…');
     await withRetry(() => db('PUT', 'firmware/meta', {
       name: fw.name.slice(0, 120), size: fw.bytes.length, md5: fw.md5, chunks: n,
-      uploadedAt: { '.sv': 'timestamp' }          // server time = the version watches compare against
+      version: fw.version, magic: fw.magic,        // identity watches compare, together with md5
+      uploadedAt: { '.sv': 'timestamp' }          // server time = the release date (shown only, no longer compared)
     }), 'Publish');
     bar.value = 100;
     await loadPublished();
