@@ -864,6 +864,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
         <div class="sim-opts">
           <label><input type="checkbox" id="simAuto"> Gerak otomatis sensor</label>
           <label><input type="checkbox" id="simDev" checked> Keluar otomatis seperti perangkat</label>
+          <label><input type="checkbox" id="simPhone" checked> Ponsel tersambung (internet &amp; suara ke teks)</label>
           <label>Tema layar <select id="simTheme"><option value="0">Synthwave</option><option value="1">Sunset</option><option value="2">Aurora</option><option value="3">Ocean</option></select></label>
           <label>Jam <select id="simTimeMode"><option value="now">Jam browser</option><option value="manual">Manual</option><option value="none">Belum sinkron</option></select></label>
           <input type="datetime-local" step="1" id="simTimeVal">
@@ -1165,11 +1166,14 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       mic:    { level: "" },
       keyboard: { request: "s" },
       speech: { start: "", stop: "", cancel: "", state: "", poll: "", online: "", available: "", ascii: "s" },   // speech.start([opts][, callback]) dicek khusus di checkApiCall
+      net:    { request: "", get: "", head: "", delete: "", post: "", put: "", patch: "", poll: "n", cancel: "n", pending: "", online: "",
+                urlencode: "s", base64: "s", unbase64: "s", basic_auth: "s|s" },   // request/get/head/delete/post/put/patch dicek khusus di checkApiCall
       vyn:    { request: "s", has: "s", list: "", version: null },
       app:    { id: null, name: null, keep_alive: "" }
     };
     // Device API v2: nama resource sama dengan skema src/vyn_api.cpp
-    const VYN_RES = set("speech.transcribe device.info system.uptime system.time system.temperature power.battery motion.orientation motion.accel audio.level input.pad input.switch indicator.rgb audio.tone input.touch display.orientation");
+    // Hanya resource yang bisa diminta lewat vyn.request. "net.http" dan "speech.transcribe" bukan resource request: cukup vyn.has() / vyn.list(), pakai tabel net / speech.
+    const VYN_RES = set("device.info system.uptime system.time system.temperature power.battery motion.orientation motion.accel audio.level input.pad input.switch indicator.rgb audio.tone input.touch display.orientation");
     const LIBS = {
       string: set("byte char find format gmatch gsub len lower match rep reverse sub upper pack packsize unpack"),
       table:  set("concat insert move pack remove sort unpack"),
@@ -1177,7 +1181,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       utf8:   set("char charpattern codepoint len offset codes")
     };
     const FORBIDDEN = set("load loadstring loadfile dofile require io os package coroutine debug collectgarbage print warn rawset setmetatable getmetatable");
-    const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech vyn app");
+    const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech net vyn app");
     const CALLBACKS = { draw: [], on_touch: ["pad", "touched"], on_sw: ["pressed"], on_swipe: ["direction"], on_encoder: ["step"], on_text: ["text", "submitted"], on_pointer: ["state", "x", "y"], on_resize: ["width", "height", "orientation"] };
     const HINTS = { unpack: "gunakan table.unpack", loadstring: "", setfenv: "tidak ada di Lua 5.4", getfenv: "tidak ada di Lua 5.4", bit: "gunakan operator & | ~ << >>", bit32: "gunakan operator & | ~ << >>" };
 
@@ -1390,11 +1394,34 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
           args.forEach((a, i) => { if (a && (a.kind === "num" || a.kind === "str")) add("error", a.line || t.line, a.col || t.col, `argumen ke-${i + 1} speech.start harus tabel opsi atau fungsi callback`); });
           return;
         }
+        if (/^net\.(request|get|head|delete|post|put|patch)$/.test(name)) {   // net.request(opsi|url [, cb]) | net.get/head/delete(url [, opsi [, cb]]) | net.post/put/patch(url, body|form [, opsi [, cb]])
+          const m = name.slice(4), isReq = m === "request", hasBody = m === "post" || m === "put" || m === "patch", maxA = isReq ? 2 : hasBody ? 4 : 3;
+          if (!args.length) { add("error", t.line, t.col, `${name} membutuhkan minimal 1 argumen (${isReq ? "tabel opsi atau string URL" : "URL"})`); return; }
+          if (args.length > maxA) add("warning", t.line, t.col, `${name} hanya memakai ${maxA} argumen; sisanya diabaikan`);
+          const at = a => ({ line: a.line || t.line, col: a.col || t.col });
+          const a0 = args[0], p0 = at(a0);
+          if (isReq ? (a0.kind === "num" || a0.kind === "func" || a0.kind === "lit") : (a0.kind === "num" || a0.kind === "table" || a0.kind === "func" || a0.kind === "lit"))
+            add("error", p0.line, p0.col, `argumen ke-1 ${name} harus ${isReq ? "tabel opsi atau string URL" : "string (URL)"}`);
+          if (a0.kind === "str") {
+            const u = a0.value;
+            if (!/^https?:\/\//i.test(u)) add("warning", p0.line, p0.col, `${name}: URL harus diawali http:// atau https:// (hasilnya galat app/bad_request)`);
+            else if (/^http:\/\//i.test(u)) add("warning", p0.line, p0.col, `${name}: ponsel memblokir HTTP polos (galat tahap phone); pakai https://`);
+            if (/[\x00-\x20\x7f]/.test(u)) add("warning", p0.line, p0.col, `${name}: URL mengandung spasi/karakter kontrol; encode dengan net.urlencode (hasilnya galat app/bad_request)`);
+            if (u.length > 512) add("warning", p0.line, p0.col, `${name}: URL lebih dari 512 karakter (hasilnya galat app/bad_request)`);
+          }
+          args.slice(1, maxA).forEach((a, k) => {
+            const i = k + 1, pa = at(a), isBody = hasBody && i === 1;
+            if (isBody) {
+              if (a.kind === "num" || a.kind === "func" || (a.kind === "lit" && a.value !== "nil")) add("error", pa.line, pa.col, `argumen ke-${i + 1} ${name} harus string (body) atau tabel (form)`);
+            } else if (a.kind === "num" || a.kind === "str" || (a.kind === "lit" && a.value !== "nil")) add("error", pa.line, pa.col, `argumen ke-${i + 1} ${name} harus tabel opsi atau fungsi callback`);
+          });
+          return;
+        }
         if (name === "vyn.request") {   // vyn.request(resource [, params_table])
           if (!args.length) { add("error", t.line, t.col, "vyn.request membutuhkan minimal 1 argumen (nama resource)"); return; }
           if (args.length > 2) add("warning", t.line, t.col, "vyn.request hanya memakai 2 argumen (resource, params); sisanya diabaikan");
           const a = args[0], b = args[1];
-          if (a.kind === "str" && !VYN_RES.has(a.value)) add("warning", a.line || t.line, a.col || t.col, `vyn.request: resource "${a.value}" tidak dikenal di Device API v2 (hasilnya error=\"unknown_resource\")`);
+          if (a.kind === "str" && !VYN_RES.has(a.value)) add("warning", a.line || t.line, a.col || t.col, `vyn.request: resource "${a.value}" tidak dikenal di Device API v5 (hasilnya error=\"unknown_resource\")`);
           else if (a.kind === "num" || a.kind === "table" || a.kind === "func" || a.kind === "lit") add("error", a.line || t.line, a.col || t.col, "argumen ke-1 vyn.request harus string (nama resource)");
           if (b && (b.kind === "num" || b.kind === "str" || b.kind === "func")) add("error", b.line || t.line, b.col || t.col, "argumen ke-2 vyn.request harus tabel params");
           return;
@@ -2105,7 +2132,7 @@ local function f32(x) return (sunpack("<f", spack("<f", x))) end   -- nilai floa
 -- field: {nama, tipe, min, max}; param: {nama, tipe, min, max, wajib}
 local function def(name, params, fields, h) RES[name] = { p = params, f = fields, h = h } end
 def("device.info", {}, {{"api","int"},{"display_w","int"},{"display_h","int"},{"pads","int"},{"color","bool"},{"touch","bool"},{"net","bool"},{"speech","bool"}},
-  function() return "ok", { api = VER, display_w = 320, display_h = 192, pads = 4, color = true, touch = true, net = false, speech = H.spavail() } end)
+  function() return "ok", { api = VER, display_w = 320, display_h = 216, pads = 4, color = true, touch = true, net = true, speech = H.spavail() } end)   -- konstanta kontrak vyn_api.h (VYN_DISPLAY_W/H); ukuran frame sebenarnya: screen.width()/height()
 def("system.uptime", {}, {{"ms","int"}}, function() return "ok", { ms = H.millis() } end)
 def("system.time", {}, {{"weekday","int",1,7},{"day","int",1,31},{"month","int",1,12},{"year","int",2000,2200},{"hour","int",0,23},{"minute","int",0,59},{"second","int",0,59}},
   function() local w = H.time(1); if w == nil then return "not_ready" end
@@ -2125,7 +2152,7 @@ def("indicator.rgb", {{"r","int",0,255},{"g","int",0,255},{"b","int",0,255},{"au
     if p.r == nil or p.g == nil or p.b == nil then return "bad_param", "" end   -- firmware: handler tidak mengisi detail -> string kosong
     H.rgb(p.r, p.g, p.b); return "ok", {}
   end)
-def("input.touch", {}, {{"down","bool"},{"x","int",0,319},{"y","int",0,191}},
+def("input.touch", {}, {{"down","bool"},{"x","int",0,319},{"y","int",0,215}},   -- rentang skema F_TOUCH: x 0..VYN_DISPLAY_W-1, y 0..VYN_DISPLAY_H-1 (dijepit broker)
   function() return "ok", { down = H.ptr(1), x = H.ptr(2), y = H.ptr(3) } end)
 def("audio.tone", {{"freq","int",100,10000,true},{"ms","int",1,2000,true}}, {}, function(p) H.buzzer(p.freq, p.ms); return "ok", {} end)
 -- display.orientation: aplikasi meminta orientasi selama tampil (param lock opsional; tanpa param = hanya baca). Penerapan asinkron di host: putar SEMENTARA.
@@ -2210,8 +2237,8 @@ local function request(name, params)
   return env
 end
 vyn = { version = VER, request = request,
-  has = function(n) return type(n) == "string" and (RES[n] ~= nil or (n == "speech.transcribe" and H.spavail())) end,
-  list = function() local t = {}; for k in pairs(RES) do t[#t + 1] = k end; if H.spavail() then t[#t + 1] = "speech.transcribe" end; tsort(t); return t end }
+  has = function(n) return type(n) == "string" and (RES[n] ~= nil or n == "net.http" or (n == "speech.transcribe" and H.spavail())) end,
+  list = function() local t = {}; for k in pairs(RES) do t[#t + 1] = k end; t[#t + 1] = "net.http"; if H.spavail() then t[#t + 1] = "speech.transcribe" end; tsort(t); return t end }
 
 -- ===== SPEECH (speech.transcribe): suara -> teks. Sistem SELALU buffer dulu lalu kirim setelah rekaman berhenti; aplikasi tidak bisa memilih streaming. =====
 -- Simulator memakai Web Speech API browser sebagai mesin (di perangkat: Whisper Small Q5_1 offline di Native). Bentuk event & galat IDENTIK dengan app_lua.cpp.
@@ -2232,7 +2259,7 @@ end
 local spcb = nil
 speech = {
   available = function() return H.spavail() end,
-  online = function() return H.spavail() end,
+  online = function() return H.spavail() and H.nonline() end,
   start = function(a, b)
     local opts, cb
     if type(a) == "table" then opts = a; if type(b) == "function" then cb = b elseif b ~= nil then error("speech.start: argument #2 must be a callback function", 2) end
@@ -2270,6 +2297,230 @@ function __sppump()
     local cb = spcb; if e.event == "result" then spcb = nil end
     cb(e)
     if not spcb then break end
+  end
+end
+
+-- ===== NET (net.http): akses internet. ASINKRON: start -> (poll | callback) -> hasil; tidak pernah memblokir aplikasi. =====
+-- Validasi, batas, dan galat IDENTIK dengan vyn_api.cpp (netValidate) + app_lua.cpp (netRequestImpl). Simulator memakai fetch() browser sebagai "internet perangkat"
+-- (di jam: ponsel lewat relay BLE). Envelope: { ok, resource = "net.http", ts, id, data = { status, success, reason, headers, body, bytes, truncated, elapsed_ms } | error, stage, detail }.
+local select, sfmt, tconcat = select, string.format, table.concat
+local NMAX, NURL, NHDRS, NHDRB, NBODY, NRESP = 4, 512, 12, 1536, 32768, 98304
+local nreqs, nnext = {}, 0
+local NSTAGES = { app = true, device = true, link = true, phone = true, net = true, response = true }
+local function nenv(id, ok) return { ok = ok, resource = "net.http", ts = H.millis(), id = id } end
+local function nfail(id, stage, code, msg)   -- tahap/kode/pesan dinormalkan broker: tahap tak dikenal -> "device", kode kosong -> "error"; char[10] / char[20] / char[96]
+  local e = nenv(id, false)
+  e.error = (code ~= "" and code or "error"):sub(1, 19); e.stage = (NSTAGES[stage] and stage or "device"):sub(1, 9); e.detail = msg:sub(1, 95)
+  return e
+end
+local NMETH = { GET = true, POST = true, PUT = true, PATCH = true, DELETE = true, HEAD = true }
+local NFORBID = {}
+for w in ("host content-length connection transfer-encoding upgrade expect te trailer keep-alive accept-encoding x-http-method-override"):gmatch("%S+") do NFORBID[w] = true end
+-- BROKER: validasi permintaan. Mengembalikan metode kanonik, atau nil + pesan.
+local function nvalidate(method, url, hdrs, body, timeout, maxr)
+  local m = method:upper()
+  if not NMETH[m] then return nil, "method must be GET, POST, PUT, PATCH, DELETE or HEAD" end
+  if url == "" then return nil, "url is required" end
+  if #url > NURL then return nil, "url is longer than 512 characters" end
+  local lu, host = url:lower(), nil
+  if lu:sub(1, 8) == "https://" then host = 9 elseif lu:sub(1, 7) == "http://" then host = 8 else return nil, "url must start with http:// or https://" end
+  local c = url:sub(host, host)
+  if c == "" or c == "/" or c == "?" or c == "#" or c == ":" then return nil, "url has no host" end
+  if url:find("[\\0-\\32\\127]") then return nil, "url contains spaces or control characters (use net.urlencode)" end
+  if #hdrs > NHDRS then return nil, "at most 12 headers" end
+  local hb = 0
+  for _, h in ipairs(hdrs) do
+    local n, v = h[1], h[2]
+    if n == "" then return nil, "header needs a name and a value" end
+    if n:find("[^%w%-_%.]") then return nil, "invalid header name '" .. n .. "'" end
+    local ln = n:lower()
+    if NFORBID[ln] then return nil, "header '" .. n .. "' is set by the phone and cannot be used" end
+    if ln:sub(1, 6) == "proxy-" or ln:sub(1, 4) == "sec-" then return nil, "header '" .. n .. "' cannot be used" end
+    if v:find("[\\0-\\8\\10-\\31]") then return nil, "header '" .. n .. "' has a control character" end
+    hb = hb + #n + #v + 4
+  end
+  if hb > NHDRB then return nil, "headers exceed 1536 bytes in total" end
+  if #body > NBODY then return nil, "body is larger than 32768 bytes" end
+  if #body > 0 and (m == "GET" or m == "HEAD") then return nil, "GET/HEAD cannot have a body" end
+  if timeout ~= 0 and (timeout < 1000 or timeout > 60000) then return nil, "timeout must be 1000..60000 ms" end
+  if maxr ~= 0 and maxr > NRESP then return nil, "max_response must be <= 98304 bytes" end
+  return m
+end
+local function ntrunc(n) return n >= 0 and floor(n) or -floor(-n) end
+local function nopt(o, f, kind)   -- optStr / optInt di app_lua.cpp: salah tipe = runtime error Lua
+  local v = o[f]
+  if v == nil then return nil end
+  if kind == "s" then
+    if type(v) ~= "string" then error("net.request: '" .. f .. "' must be a string", 0) end
+    return v
+  end
+  local n = tonumber(v)
+  if n == nil then error("net.request: '" .. f .. "' must be a number", 0) end
+  return ntrunc(n)
+end
+local function npairs(t, sep0)   -- tabel -> "k=v&k2=v2" (di-encode); nil + pesan bila tidak valid
+  local out, first = {}, true
+  for k, v in pairs(t) do
+    local vt = type(v)
+    if type(k) ~= "string" then return nil, "names must be strings" end
+    if vt ~= "string" and vt ~= "number" and vt ~= "boolean" then return nil, "values must be string, number or boolean" end
+    local sv = vt == "boolean" and (v and "true" or "false") or tostring(v)
+    local sep = "&"; if first then sep = sep0 or "" end
+    out[#out + 1] = sep .. H.urlenc(k) .. "=" .. H.urlenc(sv)
+    first = false
+  end
+  return tconcat(out)
+end
+local function nimpl(o, cb)   -- netRequestImpl: nil, envelope galat | id
+  if cb ~= nil and type(cb) ~= "function" then error("net.request: callback must be a function", 0) end
+  local url, method, body, ctype = nopt(o, "url", "s"), nopt(o, "method", "s"), nopt(o, "body", "s"), nopt(o, "content_type", "s")
+  if not url then error("net.request: 'url' is required", 0) end
+  local timeout, maxr = nopt(o, "timeout") or 0, nopt(o, "max_response") or 0
+  local redirect = true; if o.redirect ~= nil then redirect = o.redirect and true or false end
+  for _, f in ipairs({ "headers", "query", "form" }) do
+    if o[f] ~= nil and type(o[f]) ~= "table" then error("net.request: '" .. f .. "' must be a table", 0) end
+  end
+  local hasForm = type(o.form) == "table"
+  if hasForm and body then error("net.request: use either 'body' or 'form', not both", 0) end
+  if not method then method = (body or hasForm) and "POST" or "GET" end
+  -- mulai sini tidak ada runtime error: semua kegagalan jadi envelope galat (stage "app")
+  local bad, u, nbody = nil, url, body
+  local hash = url:find("#", 1, true)
+  if hash then u = url:sub(1, hash - 1) end   -- fragmen tidak pernah dikirim
+  if #u > NURL then bad = "url is longer than 512 characters" end
+  if not bad and type(o.query) == "table" then
+    local qs, m = npairs(o.query, u:find("?", 1, true) and "&" or "?")
+    if not qs then bad = "query: " .. m .. " (url max 512 chars)"
+    elseif #u + #qs > NURL then bad = "query: too long (url max 512 chars)"
+    else u = u .. qs end
+  end
+  if not bad and hasForm then
+    local fs, m = npairs(o.form, nil)
+    if not fs then bad = "form: " .. m .. " (max 32768 bytes)"
+    elseif #fs > NBODY then bad = "form: too long (max 32768 bytes)"
+    else nbody = fs end
+  end
+  local hdrs, haveCt = {}, false
+  if not bad and type(o.headers) == "table" then
+    for k, v in pairs(o.headers) do
+      if type(k) ~= "string" then bad = "header names must be strings"; break end
+      if #hdrs >= NHDRS then bad = "at most 12 headers"; break end
+      local sv
+      if type(v) == "string" then sv = v elseif type(v) == "number" then sv = mtype(v) == "integer" and tostring(v) or sfmt("%g", v) end
+      if sv == nil then bad = "header values must be string or number"; break end
+      local isCt = k:lower() == "content-type"
+      if not (isCt and ctype) then   -- content_type menang atas header Content-Type
+        if isCt then haveCt = true end
+        hdrs[#hdrs + 1] = { k, sv }
+      end
+    end
+  end
+  if not bad and ctype and #hdrs < NHDRS then hdrs[#hdrs + 1] = { "Content-Type", ctype }; haveCt = true end
+  if not bad and hasForm and not haveCt and #hdrs < NHDRS then hdrs[#hdrs + 1] = { "Content-Type", "application/x-www-form-urlencoded" } end
+  if bad then return nil, nfail(0, "app", "bad_request", bad) end
+  local active = 0; for _ in pairs(nreqs) do active = active + 1 end
+  if active >= NMAX then return nil, nfail(0, "app", "too_many_requests", "At most 4 requests at once per app; wait for one to finish") end
+  nbody = nbody or ""
+  local m, why = nvalidate(method, u, hdrs, nbody, timeout < 0 and 1 or timeout, maxr < 0 and NRESP + 1 or maxr)
+  if not m then return nil, nfail(0, "app", "bad_request", why) end
+  -- PROVIDER HAL (simulator): ponsel tersambung?
+  if not H.nonline() then return nil, nfail(0, "link", "disconnected", "Phone not connected") end
+  local parts = {}
+  for i, h in ipairs(hdrs) do parts[i] = h[1] .. "\\31" .. h[2] end
+  local r = H.nstart(m, u, tconcat(parts, "\\30"), nbody, timeout == 0 and 15000 or timeout, maxr == 0 and 16384 or maxr, redirect)
+  if type(r) == "string" then local f = spsplit(r); return nil, nfail(0, f[2], f[1], f[3]) end
+  nnext = nnext + 1
+  nreqs[nnext] = { h = toint(r), cb = cb }
+  return nnext
+end
+local function nfinish(id, r, st)   -- pushNetEnvelope + netFreeSlot
+  local env
+  if st == 1 then
+    env = nenv(id, true)
+    local hd = {}
+    for line in H.nf(r.h, "headers"):gmatch("[^\\n]+") do
+      local k, v = line:match("^([^:]+):%s*(.*)$")
+      if k then hd[k] = v end
+    end
+    local status = toint(tonumber(H.nf(r.h, "status")))
+    env.data = { status = status, success = status >= 200 and status < 300, reason = H.nf(r.h, "reason"), headers = hd, body = H.nf(r.h, "body"),
+                 bytes = toint(tonumber(H.nf(r.h, "bytes"))), truncated = H.nf(r.h, "truncated") == "1", elapsed_ms = toint(tonumber(H.nf(r.h, "elapsed"))) }
+  else
+    env = nfail(id, H.nf(r.h, "stage"), H.nf(r.h, "code"), H.nf(r.h, "msg"))
+  end
+  H.nrel(r.h)
+  nreqs[id] = nil
+  return env
+end
+local function cki(v, fn)   -- luaL_checkinteger
+  local n = tonumber(v)
+  if n == nil then error("bad argument #1 to '" .. fn .. "' (number expected, got " .. (v == nil and "no value" or type(v)) .. ")", 2) end
+  local i = toint(n)
+  if i == nil then error("bad argument #1 to '" .. fn .. "' (number has no integer representation)", 2) end
+  return i
+end
+local function cks(v, fn)   -- luaL_checklstring: string atau angka
+  local t = type(v)
+  if t == "string" then return v elseif t == "number" then return tostring(v) end
+  error("bad argument #1 to '" .. fn .. "' (string expected, got " .. (v == nil and "no value" or t) .. ")", 2)
+end
+local function nshort(method, hasBody, ...)   -- net.get/head/delete(url [, opts [, cb]]) | net.post/put/patch(url, body_or_form [, opts [, cb]])
+  local n, a = select("#", ...), { ... }
+  cks(a[1], method:lower())
+  local arg, bodyIdx, optsIdx, cbIdx = 2, nil, nil, nil
+  if hasBody then bodyIdx = arg; arg = arg + 1 end
+  if type(a[arg]) == "table" then optsIdx = arg; arg = arg + 1 elseif a[arg] == nil and arg <= n then arg = arg + 1 end   -- nil sebagai pengisi opts
+  if type(a[arg]) == "function" then cbIdx = arg elseif a[arg] ~= nil then error("net." .. method .. ": bad argument #" .. arg, 0) end
+  local t = {}
+  if optsIdx then for k, v in pairs(a[optsIdx]) do t[k] = v end end
+  t.url = a[1]; t.method = method
+  if bodyIdx and a[bodyIdx] ~= nil then t[type(a[bodyIdx]) == "table" and "form" or "body"] = a[bodyIdx] end
+  return nimpl(t, cbIdx and a[cbIdx] or nil)
+end
+net = {
+  request = function(a, b)
+    if type(a) == "string" and tonumber(a) == nil then return nimpl({ url = a }, type(b) == "function" and b or nil) end
+    if type(a) ~= "table" then error("bad argument #1 to 'request' (table expected, got " .. (a == nil and "no value" or type(a)) .. ")", 2) end
+    return nimpl(a, b)
+  end,
+  get = function(...) return nshort("GET", false, ...) end, head = function(...) return nshort("HEAD", false, ...) end,
+  delete = function(...) return nshort("DELETE", false, ...) end, post = function(...) return nshort("POST", true, ...) end,
+  put = function(...) return nshort("PUT", true, ...) end, patch = function(...) return nshort("PATCH", true, ...) end,
+  poll = function(id)   -- nil = masih berjalan | envelope = selesai (sekali; id dilepas) | false = id tidak dikenal / sudah diambil
+    local r = nreqs[cki(id, "poll")]
+    if not r then return false end
+    local st = H.npoll(r.h)
+    if st == 0 then return nil end
+    return nfinish(toint(tonumber(id)), r, st)
+  end,
+  cancel = function(id)
+    local i = cki(id, "cancel"); local r = nreqs[i]
+    if not r then return false end
+    H.ncancel(r.h); nreqs[i] = nil
+    return true
+  end,
+  pending = function() local c = 0; for _ in pairs(nreqs) do c = c + 1 end; return c end,
+  online = function() return H.nonline() end,
+  urlencode = function(s) return H.urlenc(cks(s, "urlencode")) end,
+  base64 = function(s) return H.b64(cks(s, "base64")) end,
+  unbase64 = function(s) local r = H.unb64(cks(s, "unbase64")); if r == nil then return nil, "invalid base64" end return r end,
+  basic_auth = function(u, p) return "Basic " .. H.b64(cks(u, "basic_auth") .. ":" .. (p == nil and "" or cks(p, "basic_auth"))) end }
+-- dipanggil simulator tiap frame sebelum draw() (appLuaNetPump): permintaan SELESAI yang punya callback -> callback(res, id); anggaran instruksi dihitung ulang per callback
+function __nppump()
+  local ids = {}
+  for id, r in pairs(nreqs) do if r.cb then ids[#ids + 1] = id end end
+  tsort(ids)
+  for _, id in ipairs(ids) do
+    local r = nreqs[id]
+    if r and r.cb then
+      local st = H.npoll(r.h)
+      if st ~= 0 then
+        local cb = r.cb
+        local env = nfinish(id, r, st)   -- slot bebas sebelum callback (callback boleh meminta lagi)
+        left = BUDGET
+        cb(env, id)
+      end
+    end
   end
 end
 
@@ -2683,6 +2934,7 @@ function __gc() collect(); collect() end
           const E = (c, s, m) => [c, s, m].join(SEPC);
           if (!/^(auto|[a-z]{2,3})$/.test(lang)) return E("bad_request", "app", 'language must be "auto" or a 2-3 letter code such as "id" or "en"');
           if (!SR()) return E("unsupported", "device", "This browser has no Web Speech API (use Chrome or Edge)");
+          if (!NETX.online()) return E("disconnected", "link", "Phone not connected");
           if (st !== "idle") return E("busy", "device", "A recording is already in progress");
           q = []; text = ""; err = ""; lastLang = lang === "auto" ? (navigator.language || "en").slice(0, 2) : lang;
           const r = new (SR())(); rec = r;
@@ -2700,6 +2952,84 @@ function __gc() collect(); collect() end
         cancel() { reset(); q = []; },
         info() { return [st, stage, Math.round(elapsed()), st === "recording" ? maxMs() : 0, st === "recording" ? Math.round(val("mic")) : 0, st === "processing" && stage === "sending" ? 50 : 0, q.length].join(SEPC); },
         next() { return q.length ? q.shift() : undefined; }
+      };
+    })();
+    // ---------- Simulator net.http (HAL): fetch() browser = "internet perangkat" (di jam: ponsel lewat relay BLE) ----------
+    // Validasi, batas, dan galat tahap app/device/link ada di broker Lua (prelude; cermin vyn_api.cpp + app_lua.cpp). Di sini hanya "ponsel": cek tersambung,
+    // HTTP polos / alamat lokal diblokir (tahap phone), lalu fetch(). Hasil diambil Lua lewat npoll() (0 jalan | 1 ok | 2 galat) dan nf(handle, field).
+    // Batas simulator: CORS berlaku (server harus mengizinkan origin halaman ini; di perangkat tidak ada CORS), header respons terbatas yang diekspos server,
+    // body diperlakukan sebagai teks UTF-8, redirect=false tidak bisa menampilkan respons 3xx, dan antrean 3 sesi paralel jam tidak disimulasikan.
+    const NETX = (() => {
+      const recs = new Map(); let seq = 0;
+      const REASON = { 200: "OK", 201: "Created", 202: "Accepted", 204: "No Content", 206: "Partial Content", 301: "Moved Permanently", 302: "Found", 303: "See Other", 304: "Not Modified", 307: "Temporary Redirect", 308: "Permanent Redirect", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 408: "Request Timeout", 409: "Conflict", 410: "Gone", 413: "Payload Too Large", 415: "Unsupported Media Type", 422: "Unprocessable Entity", 429: "Too Many Requests", 500: "Internal Server Error", 501: "Not Implemented", 502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout" };
+      const localHost = h => h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || /^(127|10|0)\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || /^\[(::1?|f[cd][0-9a-f]{2}:|fe80:)/i.test(h);
+      const fail = (r, stage, code, msg) => { r.st = 2; r.f = { stage, code, msg }; r.t1 = performance.now(); };
+      async function run(r) {
+        r.t0 = performance.now();
+        await new Promise(res => setTimeout(res, 30));   // latensi minimum: hasil tidak pernah tiba di frame yang sama dengan permintaan
+        if (r.dead) return;
+        let u;
+        try { u = new URL(r.url); } catch (e) { fail(r, "net", "dns", "Invalid address"); return; }
+        if (u.protocol === "http:") { fail(r, "phone", "blocked", "Plain HTTP is blocked by the phone; use https://"); say("🌐 net: HTTP polos diblokir ponsel (tahap phone). Pakai https://.", true); return; }
+        if (localHost(u.hostname.toLowerCase())) { fail(r, "phone", "blocked", "Local network addresses are blocked by the phone"); say("🌐 net: alamat lokal diblokir ponsel (tahap phone).", true); return; }
+        const ctl = new AbortController(); r.ctl = ctl; let timedOut = false;
+        const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, r.timeout);
+        try {
+          const headers = new Headers();
+          for (const line of r.hdrs ? r.hdrs.split("\x1e") : []) { const i = line.indexOf("\x1f"); try { headers.append(line.slice(0, i), line.slice(i + 1)); } catch (e) {} }
+          const init = { method: r.method, headers, redirect: r.redirect ? "follow" : "manual", signal: ctl.signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" };
+          if (r.body && r.method !== "GET" && r.method !== "HEAD") init.body = r.body;
+          const res = await fetch(r.url, init);
+          if (res.type === "opaqueredirect") { fail(r, "net", "redirect", "Redirect not followed (the browser hides redirect responses; use redirect = true)"); return; }
+          let bytes = new Uint8Array(0), trunc = false;
+          if (res.body && r.method !== "HEAD") {
+            const rd = res.body.getReader(), parts = []; let total = 0;
+            for (;;) {
+              const { done, value } = await rd.read(); if (done) break;
+              if (total + value.length > r.max) { parts.push(value.subarray(0, r.max - total)); total = r.max; trunc = true; try { await rd.cancel(); } catch (e) {} break; }
+              parts.push(value); total += value.length;
+            }
+            bytes = new Uint8Array(total); let o = 0; for (const p of parts) { bytes.set(p, o); o += p.length; }
+          }
+          let text;
+          try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: trunc }); }
+          catch (e) { text = new TextDecoder("utf-8").decode(bytes, { stream: trunc }); say("🌐 net: body bukan UTF-8; simulator tidak mempertahankan byte biner (di perangkat byte tetap utuh).", true); }
+          const hl = []; res.headers.forEach((v, k) => hl.push(k.toLowerCase() + ": " + v));
+          r.f = { status: String(res.status), reason: (res.statusText || REASON[res.status] || "").slice(0, 31), headers: hl.join("\n"), body: text, bytes: String(bytes.length), truncated: trunc ? "1" : "0" };
+          r.st = 1; r.t1 = performance.now();
+          say(`🌐 net: ${r.method} ${u.host}${u.pathname.slice(0, 36)} → ${res.status} · ${bytes.length} B${trunc ? " (dipotong max_response)" : ""} · ${Math.round(r.t1 - r.t0)} ms`);
+        } catch (e) {
+          if (r.dead) return;
+          if (timedOut) { fail(r, "net", "timeout", "Request timed out"); say("🌐 net: waktu habis (timeout).", true); }
+          else { fail(r, "net", "connect", "Network error, CORS block or bad certificate (the browser cannot tell which)"); say("🌐 net: gagal terhubung. Di simulator ini bisa karena CORS (server tidak mengizinkan origin halaman ini); di perangkat CORS tidak berlaku.", true); }
+        } finally { clearTimeout(timer); }
+      }
+      const b64enc = s => { const b = new TextEncoder().encode(s); let o = ""; for (let i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); };
+      return {
+        online: () => $("simPhone").checked,
+        start(method, url, hdrs, body, timeout, max, redirect) {   // handle >= 0 | string galat "kode\x1ftahap\x1fpesan"
+          if (!$("simPhone").checked) return ["disconnected", "link", "Phone not connected"].join("\x1f");
+          const h = seq++, r = { h, method, url, hdrs, body, timeout, max, redirect, st: 0, f: null, t0: 0, t1: 0, dead: false, ctl: null };
+          recs.set(h, r);
+          say(`🌐 net: ${method} ${url.slice(0, 70)}${url.length > 70 ? "…" : ""}`);
+          run(r);
+          return h;
+        },
+        poll: h => { const r = recs.get(h); return r ? r.st : 2; },
+        field(h, k) {
+          const r = recs.get(h); if (!r || !r.f) return k === "code" ? "unknown_request" : k === "stage" ? "app" : k === "msg" ? "Unknown request" : "";
+          if (k === "elapsed") return String(Math.max(0, Math.round(r.t1 - r.t0)));
+          return r.f[k] === undefined ? "" : r.f[k];
+        },
+        release(h, cancel) { const r = recs.get(h); if (!r) return; if (cancel) { r.dead = true; try { if (r.ctl) r.ctl.abort(); } catch (e) {} } recs.delete(h); },
+        cancelAll() { recs.forEach(r => { r.dead = true; try { if (r.ctl) r.ctl.abort(); } catch (e) {} }); recs.clear(); },
+        urlenc(s) { try { return encodeURIComponent(s).replace(/[!'()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase()); } catch (e) { return NETX.urlenc(s.replace(/[\ud800-\udfff]/g, "")); } },
+        b64: s => b64enc(s),
+        unb64(s) {
+          let t = ""; for (const c of s) { if (c === "=" || c === " " || c === "\n" || c === "\r" || c === "\t") continue; t += c === "-" ? "+" : c === "_" ? "/" : c; }
+          if (/[^A-Za-z0-9+/]/.test(t)) return undefined;
+          try { const bin = atob(t); const b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return new TextDecoder("utf-8").decode(b); } catch (e) { return undefined; }
+        }
       };
     })();
     // ---------- Data dummy sensor ----------
@@ -3421,6 +3751,16 @@ function __gc() collect(); collect() end
       spcancel: () => SPX.cancel(),
       spinfo: () => SPX.info(),
       spnext: () => SPX.next(),
+      // ---- net.http (HAL simulator): lihat NETX. Validasi & normalisasi ada di broker Lua (prelude). ----
+      nonline: () => NETX.online(),
+      nstart: (m, u, h, b, t, mr, rd) => NETX.start(String(m), String(u), String(h), String(b), +t, +mr, !!rd),
+      npoll: h => NETX.poll(h),
+      nf: (h, k) => NETX.field(h, k),
+      nrel: h => NETX.release(h),
+      ncancel: h => NETX.release(h, true),
+      urlenc: s => NETX.urlenc(String(s)),
+      b64: s => NETX.b64(String(s)),
+      unb64: s => NETX.unb64(String(s)),
       keep: () => { keeps++; touchAct(); },
       log: m => say("print: " + m)
     });
@@ -3497,7 +3837,7 @@ function __gc() collect(); collect() end
       return m; };
     function stop(quiet) {
       NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false;
-      SPX.cancel(); runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
+      SPX.cancel(); NETX.cancelAll(); runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
       if (eng) { try { eng.global.close(); } catch (e) {} eng = null; }
       lockOri = "auto"; syncRotUi(); lockTick();   // program tidak lagi tampil: kunci dilepas, orientasi pilihan pengguna dipulihkan
       ledAuto(); if (!quiet) setState("Berhenti");
@@ -3557,7 +3897,7 @@ function __gc() collect(); collect() end
       lockTick(); if (lockPending()) return;   // aplikasi mengunci orientasi: tahan frame (draw belum dipanggil) sampai putaran selesai, seperti appOrientPending di INO
       // appLuaSetOrientation(): bila orientasi berubah, on_resize(width, height, orientation) dipanggil SEKALI sebelum draw() berikutnya
       if (luaPortrait !== portrait) { luaPortrait = portrait; guard(() => call("on_resize", LW, AH, portrait ? "portrait" : "landscape")); if (!running) return; }
-      try { call("__sppump"); } catch (e) { fail(e); return; }   // event speech.* -> callback aplikasi (seperti appLuaNetPump di firmware)
+      try { call("__nppump"); call("__sppump"); } catch (e) { fail(e); return; }   // hasil net.* lalu event speech.* -> callback aplikasi (seperti appLuaNetPump di firmware)
       if (!running) return;
       appBegin();   // appFrameBegin() + appLuaDraw(): permukaan hitam + bar judul sistem, lalu draw()
       if ($("simDev").checked && ts - lastAct > 120000) { say("Tidak ada interaksi 120 dtk: program ditutup (panggil app.keep_alive() agar tetap berjalan)."); stop(); return; }
