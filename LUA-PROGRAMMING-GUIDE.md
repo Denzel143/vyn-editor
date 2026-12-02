@@ -1,6 +1,6 @@
 # Panduan Lua untuk Aplikasi VynWatch
 
-Program Apps dan Games yang diunduh dijalankan di firmware ESP32 menggunakan Lua 5.4. Ini Lua yang dibatasi agar sesuai dengan VynWatch, bukan akses Lua penuh ke perangkat. Seluruh akses perangkat melewati Device API berlapis (lihat [Arsitektur tiga lapisan dan Device API](#arsitektur-tiga-lapisan-dan-device-api)). Program dapat menggambar pada layar LCD berwarna (koordinat piksel atau posisi relatif), membaca input perangkat, membaca sensor gerak, baterai, suhu chip, dan waktu, mengontrol LED RGB, membaca tingkat suara mikrofon, merekam dan mentranskripsikan ucapan secara offline, meminta pengguna mengetik teks lewat keyboard virtual, mengeluarkan bunyi buzzer, menyimpan state sementara maupun data persisten per aplikasi/game di NVS, dan menangani callback input.
+Program Apps dan Games yang diunduh dijalankan di firmware ESP32 menggunakan Lua 5.4. Ini Lua yang dibatasi agar sesuai dengan VynWatch, bukan akses Lua penuh ke perangkat. Seluruh akses perangkat melewati Device API berlapis (lihat [Arsitektur tiga lapisan dan Device API](#arsitektur-tiga-lapisan-dan-device-api)). Program dapat menggambar pada layar LCD berwarna (koordinat piksel atau posisi relatif), membaca input perangkat, membaca sensor gerak, baterai, suhu chip, dan waktu, mengontrol LED RGB, membaca tingkat suara mikrofon, meminta pengguna mengetik teks lewat keyboard virtual, mengeluarkan bunyi buzzer, menyimpan state sementara maupun data persisten per aplikasi/game di NVS, dan menangani callback input.
 
 ## Membuat paket aplikasi/game
 
@@ -127,7 +127,7 @@ Kategori API:
 | Data hardware (baca) | gerak, baterai, suhu, waktu, tingkat suara, status pad/SW, uptime | `vyn.request` |
 | Aktuator (perintah) | LED RGB, buzzer | `vyn.request` dengan params |
 | Event input | `on_touch`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_pointer` | callback (format sudah kanonik) |
-| Layanan platform | `storage`, `keyboard.request`, `stt`, `app.keep_alive`, metadata `app` | tabel masing-masing; bukan data hardware |
+| Layanan platform | `storage`, `keyboard.request`, `app.keep_alive`, metadata `app` | tabel masing-masing; bukan data hardware |
 | Orientasi layar | meminta orientasi tertentu selama aplikasi/game tampil | `vyn.request("display.orientation", ...)` atau `screen.lock_orientation(...)` |
 | Permukaan gambar | `screen.*` (kanvas warna 320x192 landscape atau 240x272 potret; posisi berupa piksel atau ekspresi relatif) | tabel `screen`; ukuran juga ada di `device.info` |
 
@@ -153,7 +153,7 @@ Satu bentuk request untuk semua data perangkat. Hasilnya selalu tabel envelope y
 
 `vyn.request` tidak melempar error Lua untuk kegagalan hardware atau parameter; periksa `ok`. Hanya argumen yang bukan string (nama) atau bukan tabel (params) yang melempar error. Pembungkus lama (`imu.angle()` dan lainnya) tetap berperilaku seperti sebelumnya: mengembalikan `nil` bila belum siap dan melempar error untuk parameter salah.
 
-Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `5`).
+Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `3`).
 
 ### Daftar resource v1
 
@@ -161,7 +161,7 @@ Resource baca (tanpa parameter kecuali disebut):
 
 | Resource | Field `data` | Satuan dan rentang | Pembungkus lama |
 |---|---|---|---|
-| `device.info` | `api`, `display_w`, `display_h`, `pads`, `color`, `touch`, `net`, `stt` | integer / boolean | - |
+| `device.info` | `api`, `display_w`, `display_h`, `pads`, `color`, `touch`, `net`, `speech` | integer / boolean (`speech` = perangkat punya suara ke teks; API versi 5) | - |
 | `system.uptime` | `ms` | ms sejak boot | `input.millis()` |
 | `system.time` | `weekday` (1=Sen..7=Min), `day`, `month`, `year`, `hour`, `minute`, `second` | integer; `not_ready` bila jam belum sinkron | `device.time()` |
 | `system.temperature` | `celsius` | float, -50..200 | `device.temperature()` |
@@ -184,55 +184,6 @@ Resource baca + tulis (param opsional; tanpa param = hanya membaca status):
 | Resource | Params | Field `data` | Keterangan | Pembungkus |
 |---|---|---|---|---|
 | `display.orientation` | `lock` (string, opsional): `"portrait"`, `"landscape"`, atau `"auto"` | `orientation` (`"portrait"` / `"landscape"`, yang SEDANG berlaku), `lock` (permintaan aplikasi saat ini), `locked` (boolean, `true` bila `lock` bukan `"auto"`) | Meminta orientasi tertentu selama aplikasi tampil; `"auto"` melepas permintaan. Nilai `lock` selain tiga di atas = `bad_param`; potret pada perangkat tanpa PSRAM = `unsupported`. Lihat *Meminta orientasi tertentu*. | `screen.lock_orientation(mode)`, `screen.unlock_orientation()`, `screen.is_orientation_locked()` |
-
-### Transkripsi suara offline
-
-STT selalu direkam penuh ke buffer di PSRAM jam terlebih dahulu. Aplikasi **tidak dapat memilih streaming atau mode buffer**. Setelah pengguna meminta stop, atau ruang buffer mencapai batas aman, sistem menghentikan rekaman lalu mengirim audio ke aplikasi Native melalui BLE. Native menjalankan Whisper Small Q5_1 secara lokal; tidak ada audio yang dikirim ke layanan transkripsi pihak ketiga. Rekaman dapat berjalan selama ruang PSRAM yang tersedia, dengan headroom sistem tetap disisakan. Jika buffer penuh, `stt.poll()` langsung menunjukkan `recording = false`, `processing = true`, dan `stop_reason = "memory_limit"` agar aplikasi dapat memberi tahu pengguna; transkripsi tetap berjalan di latar belakang.
-
-API `stt` asinkron:
-
-| Fungsi | Hasil |
-|---|---|
-| `stt.start()` | `true` bila mulai; `nil, error` bila mikrofon/sesi tidak siap atau ponsel tidak tersambung. Mulai sesi buffer baru. |
-| `stt.stop()` | `true` bila rekaman diminta berhenti. Audio yang sudah direkam tetap diproses. |
-| `stt.cancel()` | Batalkan rekaman atau kiriman aktif. |
-| `stt.poll()` | Tabel status `{ recording, processing, done, ok, stop_reason, transcript, error }`; `nil, error` bila belum ada sesi. Hasil tetap tersedia sampai sesi berikutnya dimulai. |
-
-`stop_reason` bernilai `"requested"` bila aplikasi meminta stop dan `"memory_limit"` bila sistem menutup rekaman karena buffer penuh. Panggil `stt.poll()` berkala; jangan menunggu transkripsi secara blocking.
-
-```lua
-local transcript = ""
-local message = "Tekan SW untuk mulai"
-
-function on_sw(pressed)
-  if not pressed then return end
-  local status = stt.poll()
-  if status and status.recording then
-    stt.stop()
-  else
-    local ok, err = stt.start()
-    message = ok and "Merekam..." or ("STT: " .. tostring(err))
-  end
-end
-
-function draw()
-  local status = stt.poll()
-  if status then
-    if status.recording then
-      message = "Merekam; tekan SW untuk selesai"
-    elseif status.processing and status.stop_reason == "memory_limit" then
-      message = "Sistem menghentikan rekaman: PSRAM penuh; transkripsi berjalan"
-    elseif status.done then
-      message = status.ok and "Transkripsi selesai" or ("STT gagal: " .. status.error)
-      if status.ok then transcript = status.transcript end
-    end
-  end
-  screen.text(8, 12, message)
-  screen.text(8, 32, transcript)
-end
-```
-
-Simulator menggunakan Web Speech API browser dan menampilkan hasil final setelah stop; ketersediaan dan pemrosesan offline browser bergantung pada browser/OS. Simulasi tidak meniru kapasitas PSRAM perangkat.
 
 Contoh:
 
@@ -757,7 +708,7 @@ end
 |---|---|
 | `mic.level()` | Tingkat suara saat ini, bilangan bulat 0 (sunyi) sampai 100 (keras). |
 
-Hanya tingkat kenyaringan relatif yang tersedia. Program tidak dapat merekam atau membaca data audio. Fungsi ini menghasilkan `nil` bila mikrofon sedang dipakai perekam suara sistem. Pengukuran memakan sekitar 5 ms dan hasilnya disimpan 50 ms, jadi aman dipanggil tiap frame di `draw()`. Nilai 100 adalah skala relatif, bukan satuan desibel.
+Hanya tingkat kenyaringan relatif yang tersedia. Program tidak dapat membaca data audio mentah; untuk mengubah ucapan menjadi teks pakai [Suara ke teks (`speech`)](#suara-ke-teks-speech). Fungsi ini menghasilkan `nil` bila mikrofon sedang dipakai perekam suara sistem. Pengukuran memakan sekitar 5 ms dan hasilnya disimpan 50 ms, jadi aman dipanggil tiap frame di `draw()`. Nilai 100 adalah skala relatif, bukan satuan desibel.
 
 ```lua
 function draw()
@@ -818,6 +769,103 @@ function on_text(text, submitted)
   end
 end
 ```
+
+### Suara ke teks (`speech`)
+
+Mengubah ucapan menjadi teks **offline**: tanpa internet, tanpa kunci API, tanpa layanan pihak ketiga. Mesinnya Whisper Small (Q5_1, multibahasa) yang berjalan di aplikasi Native (ponsel). Resource: `speech.transcribe` (`vyn.has("speech.transcribe")`, atau `speech.available()`).
+
+**Sistem yang memilih caranya, bukan program.** Rekaman selalu di-*buffer* utuh di memori jam lebih dulu, baru dikirim ke ponsel **setelah rekaman berhenti**. Tidak ada mode streaming dan program tidak bisa memilih atau mengubah urutan itu. Selama merekam, program tidak menerima teks apa pun; hasil datang sekali, di akhir.
+
+**Durasi bebas.** Rekaman berjalan sampai program memanggil `speech.stop()`, **atau** sampai memori (PSRAM) jam habis. Sistem selalu menyisakan ruang cadangan, jadi jam tidak kehabisan memori. Kapasitas rekaman sesi ini terbaca di `speech.state().max_ms`.
+
+**Bila memori habis, sistem yang menghentikan rekaman.** Rekaman yang sudah ada tidak dibuang: sistem langsung mengirimkannya ke ponsel, dan ponsel mentranskripsi di latar belakang. Program diberi tahu lewat event `stopped` dengan `by = "system"` (lihat tabel di bawah), supaya tahu kenapa rekaman berhenti sendiri. Hal yang sama terjadi bila program **meninggalkan layar** (suspend): rekaman dihentikan sistem dengan `reason = "app_suspended"`, dan hasilnya menunggu sampai program kembali.
+
+UI bebas: program menggambar sendiri tombol, animasi, dan indikator lewat `screen`. Tidak perlu layar bawaan.
+
+| Fungsi | Hasil |
+|---|---|
+| `speech.start([opsi] [, callback])` | `true` bila mulai merekam. Gagal: `nil, galat` (tabel galat, bentuknya seperti di bawah). Opsi: `language = "auto"` (default) atau kode 2-3 huruf kecil: `"id"`, `"en"`, `"ja"`, ... |
+| `speech.stop()` | Hentikan rekaman, lalu kirim dan transkripsi otomatis. `true` bila memang ada rekaman yang dihentikan. |
+| `speech.cancel()` | Buang semuanya (rekaman, pemrosesan, hasil). Tidak ada event setelahnya. |
+| `speech.state()` | Tabel status: `state` (`"idle"` / `"recording"` / `"processing"`), `stage` (saat `processing`: `"sending"`, `"loading"`, `"transcribing"`), `elapsed_ms`, `max_ms`, `remaining_ms`, `level` (0..100, untuk visualizer), `progress` (0..100, saat `sending`), `pending` (jumlah event yang belum diambil). |
+| `speech.poll()` | Event berikutnya, atau `nil`. Alternatif tanpa callback. |
+| `speech.online()` | `true` bila ponsel tersambung (dibutuhkan untuk transkripsi). |
+| `speech.available()` | `true` bila perangkat punya fitur ini. |
+| `speech.ascii(teks)` | Ubah teks UTF-8 hasil transkripsi ke ASCII aman untuk layar dan keyboard (tanda baca pintar jadi biasa, karakter lain dibuang). |
+
+Hanya **satu sesi** di seluruh perangkat (mikrofonnya satu). Selama sesi berjalan, `mic.level()` menghasilkan `nil` dan tombol mik keyboard bawaan menolak mulai.
+
+#### Event
+
+Callback `callback(ev)` dipanggil di thread program sebelum `draw()` frame berikutnya. Tanpa callback, ambil event dengan `speech.poll()`. Bentuk `ev` tetap: `{ event, ok, resource = "speech.transcribe", ts, ... }`.
+
+| `ev.event` | Kapan | Field |
+|---|---|---|
+| `"stopped"` | Rekaman berhenti, apa pun sebabnya | `by` = `"app"` / `"system"`; `reason` = `"requested"` (program memanggil `stop`), `"memory_full"` (memori jam habis), `"app_suspended"` (program meninggalkan layar); `message` (teks penjelasan); `duration_ms` |
+| `"progress"` | Tahap pemrosesan berganti | `stage` = `"sending"` (mengirim audio ke ponsel), `"loading"` (ponsel memuat model), `"transcribing"` (mengubah ke teks) |
+| `"result"` | Selesai (event terakhir sesi) | sukses: `ok = true`, `data = { text, lang, duration_ms, elapsed_ms, truncated }`. Gagal: `ok = false`, `error` (kode), `stage` (tahap), `detail` (pesan) |
+
+`data.text` berupa UTF-8 (maksimum 16.000 byte, lebih panjang dipotong dan `truncated = true`). `data.lang` bahasa yang dipakai atau terdeteksi. `data.duration_ms` panjang audio, `data.elapsed_ms` waktu dari rekaman berhenti sampai hasil tiba.
+
+Galat selalu punya tahap: `app` (ditolak sebelum menyentuh apa pun: bahasa salah, rekaman terlalu singkat, hanya derau), `device` (jam: mikrofon sibuk, memori kurang), `link` (tautan jam-ponsel: ponsel tidak tersambung, upload gagal), `phone` (ponsel: model suara tidak ada atau gagal dimuat, RAM ponsel kurang, pengenalan gagal). Kode yang umum:
+
+| `error` | `stage` | Arti |
+|---|---|---|
+| `bad_request` | `app` | `language` salah |
+| `busy` | `device` | Mikrofon dipakai keyboard bawaan / sudah ada sesi / AI sedang menjawab |
+| `no_memory` | `device` | Memori jam tidak cukup untuk merekam |
+| `unsupported` | `device` | Perangkat tidak punya fitur ini |
+| `disconnected` | `link` | Ponsel tidak tersambung (saat `start`; saat mengirim, sistem menunggu sampai 30 detik ponsel tersambung kembali) |
+| `upload_failed`, `timeout` | `link` | Audio gagal terkirim / ponsel berhenti menjawab |
+| `too_short` | `app` | Rekaman kurang dari 0,5 detik |
+| `no_speech` | `app` / `phone` | Hanya derau (tidak dikirim) / tidak ada ucapan yang dikenali |
+| `model_missing`, `model_load_failed`, `no_memory`, `transcribe_failed` | `phone` | Masalah model / RAM / pengenalan di ponsel |
+
+**Model di ponsel berupa sesi.** Model dimuat ke RAM ponsel saat dibutuhkan (jam menyuruh ponsel memuatnya begitu rekaman dimulai, jadi biasanya sudah siap saat rekaman selesai), dipakai, lalu dibuang dari RAM bila beberapa menit tidak ada permintaan lagi. Akibatnya permintaan pertama setelah lama menganggur memunculkan tahap `"loading"` beberapa detik. Transkripsi rekaman panjang berjalan di latar belakang dan bisa memakan waktu mendekati panjang rekaman; pantau lewat `progress`/`state()`. Mengirim audio lewat BLE juga butuh waktu (tahap `"sending"`).
+
+```lua
+local ui = "idle"        -- "idle" | "rec" | "wait" | "done"
+local info = ""
+local text = ""
+
+local function on_speech(ev)
+  if ev.event == "stopped" then
+    ui = "wait"
+    -- by == "system": sistem yang menghentikan (memori penuh / aplikasi ditinggalkan); beri tahu pengguna
+    info = (ev.by == "system") and ("Dihentikan sistem: " .. ev.reason) or "Memproses..."
+  elseif ev.event == "progress" then
+    info = ev.stage
+  elseif ev.ok then
+    ui = "done"; text = speech.ascii(ev.data.text); info = ev.data.lang .. " " .. ev.data.elapsed_ms .. " ms"
+  else
+    ui = "idle"; info = ev.stage .. ": " .. ev.error
+  end
+end
+
+function on_touch(pad, touched)
+  if not touched then return end
+  if ui == "rec" then
+    speech.stop()
+  elseif ui ~= "wait" then
+    local ok, err = speech.start({ language = "id" }, on_speech)
+    if ok then ui = "rec"; text = "" else info = err.stage .. ": " .. err.error end
+  end
+end
+
+function draw()
+  screen.clear()
+  if ui == "rec" then
+    local s = speech.state()
+    screen.text(4, 4, "Merekam " .. math.floor(s.elapsed_ms / 1000) .. " dtk")
+    screen.fill_rect(4, 20, math.floor((s.level or 0) * 100 / 100), 8)
+  else
+    screen.text(4, 4, info)
+  end
+  screen.text(4, 40, text)
+end
+```
+
+Di simulator, mesinnya adalah Web Speech API browser (disarankan Chrome atau Edge; butuh izin mikrofon). Perilakunya sama dengan perangkat: hasil tidak pernah sampai ke program sebelum rekaman berhenti, dan slider "batas rekam STT" mensimulasikan memori yang habis (event `stopped` dengan `by = "system"`). Perbedaan: `language = "auto"` memakai bahasa browser (Web Speech API tidak punya deteksi bahasa), dan tahap `loading` hanya disimulasikan.
 
 ### Metadata dan kontrol aplikasi
 
@@ -939,6 +987,7 @@ Thumbnail OLED berukuran 16×16 piksel, monokrom, MSB-first. Representasi hex-ny
 
 - Jangan pernah memasukkan kredensial, token, atau rahasia dalam source program.
 - Sandbox tidak membuat input uploader/database aman secara otomatis. Aturan RTDB menentukan siapa yang dapat membaca dan menulis; hindari aturan publik untuk produksi.
-- Source program dibatasi 64 KiB; alokasi interpreter tetap 48 KiB tanpa PSRAM atau 512 KiB dengan PSRAM. Callback/initialization Lua masing-masing dibatasi sekitar 30.000 instruksi.
-- Satu-satunya jalur ke hardware adalah Device API (`vyn.request` dan pembungkusnya) serta kanvas `screen`. Operasi hardware terbatas ke layar, status input, permintaan teks lewat keyboard virtual (`keyboard.request`), buzzer, LED RGB, serta pembacaan sensor gerak, baterai, suhu chip, waktu, dan tingkat suara mikrofon (pembacaan semuanya hanya-baca; tidak ada rekaman audio). Program tidak dapat mengakses Wi-Fi, BLE langsung, filesystem, proses lain, atau GPIO arbitrer.
+- Source program dibatasi 64 KiB, alokasi interpreter 48 KiB, dan callback/initialization Lua masing-masing dibatasi sekitar 30.000 instruksi.
+- Satu-satunya jalur ke hardware adalah Device API (`vyn.request` dan pembungkusnya) serta kanvas `screen`. Operasi hardware terbatas ke layar, status input, permintaan teks lewat keyboard virtual (`keyboard.request`), suara ke teks (`speech`), buzzer, LED RGB, serta pembacaan sensor gerak, baterai, suhu chip, waktu, dan tingkat suara mikrofon (pembacaan semuanya hanya-baca; tidak ada rekaman audio). Program tidak dapat mengakses Wi-Fi, BLE langsung, filesystem, proses lain, atau GPIO arbitrer.
 - Memory exhaustion atau runtime error mengakhiri aplikasi. Gunakan state lokal kecil dan render layar di `draw()` alih-alih menjalankan loop.
+- Suara ke teks (`speech`): satu sesi per perangkat; rekaman selalu di-buffer dulu dan dikirim setelah berhenti (tidak ada streaming); durasi dibatasi memori jam yang tersedia, dan bila habis sistem menghentikan rekaman dan memberi tahu lewat event `stopped`. Sesi dibuang otomatis saat program ditutup. Audio tidak pernah bisa dibaca program; hanya teks hasilnya.
