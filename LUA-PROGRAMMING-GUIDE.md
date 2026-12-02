@@ -1,6 +1,6 @@
 # Panduan Lua untuk Aplikasi VynWatch
 
-Program Apps dan Games yang diunduh dijalankan di firmware ESP32 menggunakan Lua 5.4. Ini Lua yang dibatasi agar sesuai dengan VynWatch, bukan akses Lua penuh ke perangkat. Seluruh akses perangkat melewati Device API berlapis (lihat [Arsitektur tiga lapisan dan Device API](#arsitektur-tiga-lapisan-dan-device-api)). Program dapat menggambar pada layar LCD berwarna (koordinat piksel atau posisi relatif), membaca input perangkat, membaca sensor gerak, baterai, suhu chip, dan waktu, mengontrol LED RGB, membaca tingkat suara mikrofon, meminta pengguna mengetik teks lewat keyboard virtual, mengeluarkan bunyi buzzer, mengakses internet lewat ponsel (HTTP/HTTPS asinkron), menyimpan state sementara maupun data persisten per aplikasi/game di NVS, dan menangani callback input.
+Program Apps dan Games yang diunduh dijalankan di firmware ESP32 menggunakan Lua 5.4. Ini Lua yang dibatasi agar sesuai dengan VynWatch, bukan akses Lua penuh ke perangkat. Seluruh akses perangkat melewati Device API berlapis (lihat [Arsitektur tiga lapisan dan Device API](#arsitektur-tiga-lapisan-dan-device-api)). Program dapat menggambar pada layar LCD berwarna (koordinat piksel atau posisi relatif), membaca input perangkat, membaca sensor gerak, baterai, suhu chip, dan waktu, mengontrol LED RGB, membaca tingkat suara mikrofon, merekam dan mentranskripsikan ucapan secara offline, meminta pengguna mengetik teks lewat keyboard virtual, mengeluarkan bunyi buzzer, menyimpan state sementara maupun data persisten per aplikasi/game di NVS, dan menangani callback input.
 
 ## Membuat paket aplikasi/game
 
@@ -27,7 +27,7 @@ Isi identitas di `record.json` dengan ID unik (maksimum 24 karakter; huruf, angk
 }
 ```
 
-`thumbnail.hex` adalah tepat 64 digit hexadecimal (32 byte untuk gambar 16×16, MSB-first per baris). Gambar ini 1-bit (siluet) dan dipakai sebagai cadangan; ikon yang tampil berwarna di jam disimpan terpisah sebagai [ikon berwarna](#ikon-berwarna-aplikasi-dan-game) di baris pertama `main.lua`. `main.lua` berisi source Lua 5.4 dan maksimal 16 KiB UTF-8; program wajib mendefinisikan `draw()`. Saat mengedit program atau ikon, perbarui juga field `code` atau `thumbnail` di `record.json` agar isinya sesuai dengan file terkait. Contoh paket kerja yang dapat dijadikan titik awal berada di folder [app-store-examples/](./app-store-examples/).
+`thumbnail.hex` adalah tepat 64 digit hexadecimal (32 byte untuk gambar 16×16, MSB-first per baris). Gambar ini 1-bit (siluet) dan dipakai sebagai cadangan; ikon yang tampil berwarna di jam disimpan terpisah sebagai [ikon berwarna](#ikon-berwarna-aplikasi-dan-game) di baris pertama `main.lua`. `main.lua` berisi source Lua 5.4 dan maksimal 64 KiB UTF-8; program wajib mendefinisikan `draw()`. Saat mengedit program atau ikon, perbarui juga field `code` atau `thumbnail` di `record.json` agar isinya sesuai dengan file terkait. Contoh paket kerja yang dapat dijadikan titik awal berada di folder [app-store-examples/](./app-store-examples/).
 
 Buat arsip ZIP dari **isi folder** tersebut sehingga ketiga file berada di root ZIP, bukan terbungkus satu folder tambahan. Nama ZIP dapat menggunakan ID, misalnya `game_tap_snake_01.zip`. Di [app-store-admin.html](./app-store-admin.html), pilih ZIP tersebut; halaman akan memparse `record.json`, `thumbnail.hex`, dan `main.lua`, lalu mengisi kolom ID, nama, tipe, versi, deskripsi, thumbnail, dan program. Periksa atau edit kolom yang terisi, kemudian gunakan satu tombol **Unggah ke Firebase RTDB** untuk mengirim record ke `/apps/{id}`.
 
@@ -54,7 +54,7 @@ Format 320 digit hex (huruf besar atau kecil):
 Aturan:
 
 - Baris `--@icon` harus berada di **baris pertama** file dan diikuti persis 320 digit hex. Bila tidak valid atau tidak ada, jam memakai thumbnail 1-bit (`thumbnail.hex`): putih di atas tile berwarna.
-- Ikon berwarna dihitung dalam batas 16 KiB program (±330 byte).
+- Ikon berwarna dihitung dalam batas 64 KiB program (±330 byte).
 - Piksel berindeks 0 transparan. Pada ikon berwarna, tile ditampilkan dengan latar gelap supaya warna terlihat; pada ikon 1-bit, tile berwarna otomatis.
 - `thumbnail.hex` tetap wajib 64 digit. Editor di [app-store-admin.html](./app-store-admin.html) mengisinya otomatis dengan siluet ikon berwarna (piksel berindeks selain 0 = menyala), jadi tidak perlu diisi manual.
 
@@ -95,7 +95,7 @@ Lua dasar yang digunakan di contoh:
 | `true` / `false` / `nil` | Boolean dan nilai kosong. |
 | `math.max(a, b)` | Fungsi matematika; pustaka `math` tersedia. |
 
-Pustaka standar yang tersedia: `base` (sebagian fungsi berbahaya dibuang), `table`, `string` (tanpa `string.dump`), `math`, dan `utf8`. Fungsi pemuatan kode, file, sistem operasi, package/module, coroutine, dan debug tidak tersedia. Jaringan hanya lewat tabel `net` (lihat [Internet](#internet-net)); tidak ada soket atau akses Wi-Fi langsung. Variabel lokal diinisialisasi ulang saat aplikasi dibuka lagi; gunakan API `storage` untuk data yang perlu bertahan.
+Pustaka standar yang tersedia: `base` (sebagian fungsi berbahaya dibuang), `table`, `string` (tanpa `string.dump`), `math`, dan `utf8`. Fungsi pemuatan kode, file, sistem operasi, package/module, coroutine, debug, dan akses jaringan tidak tersedia. Variabel lokal diinisialisasi ulang saat aplikasi dibuka lagi; gunakan API `storage` untuk data yang perlu bertahan.
 
 Untuk menyesuaikan runtime dengan toolchain ESP32, konfigurasi Lua menggunakan integer 32-bit dan floating-point 32-bit (`LUA_32BITS`). Hindari perhitungan yang mengandalkan integer 64-bit atau presisi `double`.
 
@@ -104,14 +104,13 @@ Untuk menyesuaikan runtime dengan toolchain ESP32, konfigurasi Lua menggunakan i
 Akses perangkat dipisah menjadi tiga lapisan dengan tanggung jawab yang tidak boleh tercampur:
 
 ```text
-[3] Aplikasi Lua            hanya memakai Device API: vyn.request(...), pembungkus lamanya, dan net.*
+[3] Aplikasi Lua            hanya memakai Device API: vyn.request(...) atau pembungkus lamanya
         |
 [2] Broker Device API       src/vyn_api.cpp + app_lua.cpp
         |                   skema tetap: nama resource, parameter, field, satuan, rentang
         |                   validasi parameter -> panggil provider -> normalisasi hasil -> bentuk envelope
-[1] HAL (provider)          chatbox_esp32s3_lcd.ino, bagian "PROVIDER HAL"
-                            satu-satunya kode yang tahu MPU6050, ADC mikrofon/baterai, pad sentuh, buzzer, LED,
-                            dan relay BLE ke ponsel (provider internet)
+[1] HAL (provider)          chatbox_esp32s3.ino, bagian "PROVIDER HAL"
+                            satu-satunya kode yang tahu MPU6050, ADC mikrofon/baterai, pad sentuh, buzzer, LED
 ```
 
 Aturan yang dijamin firmware:
@@ -128,10 +127,9 @@ Kategori API:
 | Data hardware (baca) | gerak, baterai, suhu, waktu, tingkat suara, status pad/SW, uptime | `vyn.request` |
 | Aktuator (perintah) | LED RGB, buzzer | `vyn.request` dengan params |
 | Event input | `on_touch`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_pointer` | callback (format sudah kanonik) |
-| Layanan platform | `storage`, `keyboard.request`, `app.keep_alive`, metadata `app` | tabel masing-masing; bukan data hardware |
-| Internet | permintaan HTTP/HTTPS asinkron lewat ponsel (resource `net.http`) | tabel `net` (lihat *Internet*); dicek dengan `vyn.has("net.http")` |
+| Layanan platform | `storage`, `keyboard.request`, `stt`, `app.keep_alive`, metadata `app` | tabel masing-masing; bukan data hardware |
 | Orientasi layar | meminta orientasi tertentu selama aplikasi/game tampil | `vyn.request("display.orientation", ...)` atau `screen.lock_orientation(...)` |
-| Permukaan gambar | `screen.*` (kanvas warna 320x192 landscape atau 240x272 potret; posisi berupa piksel atau ekspresi relatif) | tabel `screen`; ukuran area gambar yang sebenarnya = `screen.width()` / `screen.height()` |
+| Permukaan gambar | `screen.*` (kanvas warna 320x192 landscape atau 240x272 potret; posisi berupa piksel atau ekspresi relatif) | tabel `screen`; ukuran juga ada di `device.info` |
 
 ### `vyn.request(resource [, params])`
 
@@ -155,15 +153,15 @@ Satu bentuk request untuk semua data perangkat. Hasilnya selalu tabel envelope y
 
 `vyn.request` tidak melempar error Lua untuk kegagalan hardware atau parameter; periksa `ok`. Hanya argumen yang bukan string (nama) atau bukan tabel (params) yang melempar error. Pembungkus lama (`imu.angle()` dan lainnya) tetap berperilaku seperti sebelumnya: mengembalikan `nil` bila belum siap dan melempar error untuk parameter salah.
 
-Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak; juga menjawab `"net.http"`), `vyn.list()` (array nama resource yang didukung perangkat ini, `"net.http"` di urutan terakhir bila ada provider internet), `vyn.version` (versi API, saat ini `4`).
+Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `5`).
 
-### Daftar resource (API v4)
+### Daftar resource v1
 
 Resource baca (tanpa parameter kecuali disebut):
 
 | Resource | Field `data` | Satuan dan rentang | Pembungkus lama |
 |---|---|---|---|
-| `device.info` | `api`, `display_w`, `display_h`, `pads` (integer); `color`, `touch`, `net` (boolean) | `api` = 4. `display_w` / `display_h` adalah konstanta nominal (320 × 216); **ukuran area gambar sebenarnya** adalah `screen.width()` / `screen.height()` (landscape 320 × 192, potret 240 × 272). `touch` = layar sentuh ada, `net` = provider internet ada | - |
+| `device.info` | `api`, `display_w`, `display_h`, `pads`, `color`, `touch`, `net`, `stt` | integer / boolean | - |
 | `system.uptime` | `ms` | ms sejak boot | `input.millis()` |
 | `system.time` | `weekday` (1=Sen..7=Min), `day`, `month`, `year`, `hour`, `minute`, `second` | integer; `not_ready` bila jam belum sinkron | `device.time()` |
 | `system.temperature` | `celsius` | float, -50..200 | `device.temperature()` |
@@ -173,7 +171,6 @@ Resource baca (tanpa parameter kecuali disebut):
 | `audio.level` | `level` | integer 0..100, skala relatif; `busy` bila mikrofon dipakai perekam suara | `mic.level()` |
 | `input.pad` (param `pad` 1..4, wajib) | `down` | boolean | `input.touch(pad)` |
 | `input.switch` | `down` | boolean | `input.sw()` |
-| `input.touch` | `down`, `x`, `y` | koordinat sentuhan layar real-time dalam piksel area aplikasi; `x` 0..319, `y` 0..215 (dijepit broker; di potret pakai `on_pointer` agar `y` penuh sampai 271) | `input.pointer()` |
 
 Resource perintah (tanpa `data`; sukses = `ok = true`):
 
@@ -187,6 +184,55 @@ Resource baca + tulis (param opsional; tanpa param = hanya membaca status):
 | Resource | Params | Field `data` | Keterangan | Pembungkus |
 |---|---|---|---|---|
 | `display.orientation` | `lock` (string, opsional): `"portrait"`, `"landscape"`, atau `"auto"` | `orientation` (`"portrait"` / `"landscape"`, yang SEDANG berlaku), `lock` (permintaan aplikasi saat ini), `locked` (boolean, `true` bila `lock` bukan `"auto"`) | Meminta orientasi tertentu selama aplikasi tampil; `"auto"` melepas permintaan. Nilai `lock` selain tiga di atas = `bad_param`; potret pada perangkat tanpa PSRAM = `unsupported`. Lihat *Meminta orientasi tertentu*. | `screen.lock_orientation(mode)`, `screen.unlock_orientation()`, `screen.is_orientation_locked()` |
+
+### Transkripsi suara offline
+
+STT selalu direkam penuh ke buffer di PSRAM jam terlebih dahulu. Aplikasi **tidak dapat memilih streaming atau mode buffer**. Setelah pengguna meminta stop, atau ruang buffer mencapai batas aman, sistem menghentikan rekaman lalu mengirim audio ke aplikasi Native melalui BLE. Native menjalankan Whisper Small Q5_1 secara lokal; tidak ada audio yang dikirim ke layanan transkripsi pihak ketiga. Rekaman dapat berjalan selama ruang PSRAM yang tersedia, dengan headroom sistem tetap disisakan. Jika buffer penuh, `stt.poll()` langsung menunjukkan `recording = false`, `processing = true`, dan `stop_reason = "memory_limit"` agar aplikasi dapat memberi tahu pengguna; transkripsi tetap berjalan di latar belakang.
+
+API `stt` asinkron:
+
+| Fungsi | Hasil |
+|---|---|
+| `stt.start()` | `true` bila mulai; `nil, error` bila mikrofon/sesi tidak siap atau ponsel tidak tersambung. Mulai sesi buffer baru. |
+| `stt.stop()` | `true` bila rekaman diminta berhenti. Audio yang sudah direkam tetap diproses. |
+| `stt.cancel()` | Batalkan rekaman atau kiriman aktif. |
+| `stt.poll()` | Tabel status `{ recording, processing, done, ok, stop_reason, transcript, error }`; `nil, error` bila belum ada sesi. Hasil tetap tersedia sampai sesi berikutnya dimulai. |
+
+`stop_reason` bernilai `"requested"` bila aplikasi meminta stop dan `"memory_limit"` bila sistem menutup rekaman karena buffer penuh. Panggil `stt.poll()` berkala; jangan menunggu transkripsi secara blocking.
+
+```lua
+local transcript = ""
+local message = "Tekan SW untuk mulai"
+
+function on_sw(pressed)
+  if not pressed then return end
+  local status = stt.poll()
+  if status and status.recording then
+    stt.stop()
+  else
+    local ok, err = stt.start()
+    message = ok and "Merekam..." or ("STT: " .. tostring(err))
+  end
+end
+
+function draw()
+  local status = stt.poll()
+  if status then
+    if status.recording then
+      message = "Merekam; tekan SW untuk selesai"
+    elseif status.processing and status.stop_reason == "memory_limit" then
+      message = "Sistem menghentikan rekaman: PSRAM penuh; transkripsi berjalan"
+    elseif status.done then
+      message = status.ok and "Transkripsi selesai" or ("STT gagal: " .. status.error)
+      if status.ok then transcript = status.transcript end
+    end
+  end
+  screen.text(8, 12, message)
+  screen.text(8, 32, transcript)
+end
+```
+
+Simulator menggunakan Web Speech API browser dan menampilkan hasil final setelah stop; ketersediaan dan pemrosesan offline browser bergantung pada browser/OS. Simulasi tidak meniru kapasitas PSRAM perangkat.
 
 Contoh:
 
@@ -773,145 +819,6 @@ function on_text(text, submitted)
 end
 ```
 
-### Internet (`net`)
-
-Aplikasi dapat memanggil layanan web (HTTP/HTTPS) lewat tabel `net`. Jalurnya: jam → relay BLE → aplikasi Android pendamping (VynWatch) → internet. Jam tidak punya Wi-Fi sendiri untuk aplikasi, sehingga **ponsel harus tersambung** dan memiliki internet. Semua permintaan **asinkron dan tidak pernah memblokir** aplikasi: `net.request` langsung kembali dengan sebuah `id`, hasilnya datang belakangan lewat callback atau `net.poll`.
-
-Cek ketersediaan sebelum dipakai:
-
-```lua
-vyn.has("net.http")             -- ada provider internet di perangkat ini?
-vyn.request("device.info").data.net   -- sama, dari device.info (field net)
-net.online()                    -- provider ada DAN ponsel sedang tersambung
-```
-
-`"net.http"` hanya dikenali oleh `vyn.has` dan `vyn.list`; resource ini **tidak** dipanggil lewat `vyn.request` (itu menghasilkan `unknown_resource`). Gunakan fungsi `net.*` di bawah.
-
-| Fungsi | Keterangan |
-|---|---|
-| `net.request(opts [, callback])` | Bentuk lengkap. `opts` berupa tabel opsi (lihat di bawah), atau cukup string URL sebagai singkatan GET. Mengembalikan `id` (integer), atau `nil, envelope_galat` bila ditolak seketika. |
-| `net.get(url [, opts [, callback]])`, `net.head(...)`, `net.delete(...)` | Singkatan metode tanpa body. `opts` sama dengan di atas. |
-| `net.post(url, body_atau_form [, opts [, callback]])`, `net.put(...)`, `net.patch(...)` | Argumen ke-2 string = `body`, tabel = `form`. |
-| `net.poll(id)` | `nil` = masih berjalan; envelope = selesai (hanya sekali, `id` lalu dilepas); `false` = `id` tidak dikenal atau hasilnya sudah diambil. |
-| `net.cancel(id)` | Membatalkan dan membebaskan permintaan. `true` bila ada, `false` bila tidak. |
-| `net.pending()` | Jumlah permintaan aplikasi ini yang belum diambil hasilnya. |
-| `net.online()` | `true` bila ponsel tersambung. |
-| `net.urlencode(s)` | Percent-encode (huruf, angka, `-_.~` dibiarkan). |
-| `net.base64(s)`, `net.unbase64(s)` | Base64; `unbase64` juga menerima base64url dan mengembalikan `nil, "invalid base64"` bila rusak. |
-| `net.basic_auth(user [, pass])` | String `"Basic ..."` siap untuk header `Authorization`. |
-
-#### Opsi permintaan
-
-| Opsi | Tipe | Keterangan |
-|---|---|---|
-| `url` | string | **Wajib.** Harus diawali `http://` atau `https://`, maksimal 512 karakter, tanpa spasi/karakter kontrol (gunakan `net.urlencode`). Fragmen `#...` dibuang. |
-| `method` | string | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`. Bawaan `GET`, atau `POST` bila ada `body`/`form`. `GET`/`HEAD` tidak boleh punya body. |
-| `headers` | tabel | `{ nama = nilai }`, nilai string atau angka. Maksimal 12 header dan 1536 byte total. |
-| `query` | tabel | Pasangan yang di-encode lalu ditambahkan ke URL (`?` atau `&`). Nilai boleh string, angka, atau boolean. |
-| `body` | string | Byte mentah (teks, JSON, ...), maksimal 32768 byte. |
-| `form` | tabel | Dikirim sebagai `application/x-www-form-urlencoded`. **Tidak boleh** bersamaan dengan `body`. |
-| `content_type` | string | Mengatur `Content-Type` (mengalahkan header `content-type` di `headers`). |
-| `timeout` | angka | 1000..60000 ms, bawaan 15000. Di luar rentang = `bad_request`. |
-| `max_response` | angka | Batas ukuran body jawaban, maksimal 98304 byte, bawaan 16384. Jawaban lebih besar **dipotong** dan `truncated = true`. |
-| `redirect` | boolean | Bawaan `true` (ikuti redirect). |
-
-Header yang diatur sendiri oleh ponsel dan ditolak: `host`, `content-length`, `connection`, `transfer-encoding`, `upgrade`, `expect`, `te`, `trailer`, `keep-alive`, `accept-encoding`, `x-http-method-override`, serta awalan `proxy-` dan `sec-`. Ponsel juga **memblokir HTTP polos (`http://`) dan alamat lokal** (localhost, jaringan pribadi); pakai `https://` ke alamat publik.
-
-Tipe opsi yang salah (misalnya `url` bukan string, `headers` bukan tabel, `callback` bukan fungsi) melempar error Lua. Kesalahan nilai (URL tidak valid, header terlarang, body terlalu besar) **tidak** melempar error: `net.request` mengembalikan `nil, envelope` dengan `error = "bad_request"`.
-
-#### Hasil (envelope)
-
-Callback dipanggil dengan `callback(res, id)`; `net.poll` mengembalikan `res` yang sama. Bentuknya tetap:
-
-```lua
--- sukses: jawaban HTTP diterima (status berapa pun, termasuk 404 dan 500)
-{ ok = true, resource = "net.http", ts = 123456, id = 1,
-  data = { status = 200, success = true, reason = "OK",
-           headers = { ["content-type"] = "application/json" },   -- nama huruf kecil
-           body = "...", bytes = 123, truncated = false, elapsed_ms = 420 } }
-
--- gagal: tidak ada jawaban HTTP yang bisa dipakai
-{ ok = false, resource = "net.http", ts = 123456, id = 1,
-  error = "timeout", stage = "net", detail = "Timed out after 15000 ms" }
-```
-
-`data.success` bernilai `true` untuk status 200..299. Status 4xx/5xx **bukan** galat transport: tetap `ok = true` dengan `data.status = 404` dan seterusnya, jadi periksa `res.ok` lalu `res.data.success`.
-
-Galat selalu membawa **tahap** (di mana gagalnya), **kode**, dan pesan (`detail`, bahasa Inggris):
-
-| `stage` | Arti | Contoh `error` |
-|---|---|---|
-| `app` | Ditolak broker sebelum menyentuh apa pun. | `bad_request`, `too_many_requests`, `cancelled` |
-| `device` | Gagal di jam sebelum dikirim. | `no_memory`, `queue_full`, `unsupported` |
-| `link` | Gagal di tautan jam ↔ ponsel. | `disconnected`, `timeout`, `upload_failed` |
-| `phone` | Gagal di ponsel sebelum menyentuh internet (tidak ada internet, HTTP polos atau alamat lokal diblokir). | kode dari ponsel |
-| `net` | Gagal di internet. | `dns`, `connect`, `timeout`, `tls`, `io`, `redirect` |
-| `response` | Jawaban diterima tetapi tidak bisa dipakai. | `too_large`, `malformed` |
-
-Untuk `phone` dan `net`, kode persisnya berasal dari aplikasi Android dan bisa bertambah; andalkan `stage` dan `ok`, dan tampilkan `detail` kepada pengguna bila perlu.
-
-#### Batas dan perilaku
-
-- Satu aplikasi boleh punya paling banyak **4 permintaan berjalan sekaligus**; yang kelima ditolak dengan `too_many_requests` sampai salah satu selesai. Di jam, paling banyak 3 permintaan dikirim paralel ke ponsel, sisanya antre.
-- Callback dipanggil di thread aplikasi **sebelum `draw()` berikutnya**, jadi aman menyentuh state aplikasi. Callback juga dibatasi sekitar 30.000 instruksi, dan error di dalamnya menghentikan aplikasi seperti error di `draw()`.
-- Bila `callback` diberikan, hasil dikirim ke callback dan `id` dilepas (`net.poll(id)` lalu menghasilkan `false`). Tanpa callback, hasil tetap ditahan sampai diambil dengan `net.poll`; lepaskan dengan `net.poll` atau `net.cancel` agar slot tidak habis.
-- Semua permintaan yang masih berjalan dibatalkan otomatis saat aplikasi ditutup.
-- Body jawaban adalah string Lua di heap interpreter. Gunakan `max_response` sekecil yang cukup. Tidak ada pustaka JSON; urai dengan `string.match` / `string.gmatch` atau minta format yang mudah diurai.
-- Jangan menaruh token atau kunci rahasia di source program (lihat *Catatan keamanan*): source terlihat di katalog.
-
-Contoh dengan callback:
-
-```lua
-local status = "Memuat..."
-local started = false
-
-local function load()
-  net.get("https://example.com/api/quote", { timeout = 8000, max_response = 2048 }, function(res, id)
-    if not res.ok then
-      status = res.stage .. ": " .. res.error
-    elseif not res.data.success then
-      status = "HTTP " .. res.data.status
-    else
-      status = res.data.body:sub(1, 60)
-    end
-  end)
-end
-
-function draw()
-  if not started then
-    started = true
-    if net.online() then load() else status = "Ponsel tidak tersambung" end
-  end
-  screen.clear(screen.rgb(10, 12, 24))
-  screen.text(4, 8, status, screen.rgb(255, 255, 255))
-end
-```
-
-Contoh POST form dengan polling:
-
-```lua
-local pendingId, result
-
-function on_sw(pressed)
-  if not pressed or pendingId then return end
-  pendingId = net.post("https://example.com/api/echo", { nama = "Vyn", skor = 42 })
-end
-
-function draw()
-  if pendingId then
-    local res = net.poll(pendingId)
-    if res ~= nil then          -- nil = masih berjalan
-      pendingId = nil
-      result = res.ok and ("HTTP " .. res.data.status) or res.error
-    end
-  end
-  screen.clear(screen.rgb(10, 12, 24))
-  screen.text(4, 8, result or "Tekan SW untuk kirim", screen.rgb(255, 255, 255))
-end
-```
-
-> **Simulator (app-store-admin.html):** tidak ada ponsel; simulator memakai `fetch()` browser dan **internet perangkat yang membuka halaman**. Perilaku API, validasi, batas, dan bentuk envelope sama dengan firmware, dengan beberapa perbedaan: (1) server harus mengizinkan CORS, kalau tidak hasilnya `stage = "net"`, `error = "connect"`; (2) body dibaca sebagai teks UTF-8, jadi data biner tidak akurat; (3) hanya header jawaban yang diizinkan CORS yang terlihat; (4) `redirect = false` selalu menghasilkan galat `redirect` karena browser tidak bisa menampilkan respons 3xx; (5) kebijakan ponsel (HTTP polos dan alamat lokal diblokir) ditiru dengan `stage = "phone"`; (6) tidak ada tahap `link` kecuali browser sedang offline (`disconnected`). Program yang lolos di simulator tetap perlu diuji di perangkat.
-
 ### Metadata dan kontrol aplikasi
 
 Tabel `app` hanya-baca dari sisi program melalui API publik yang disediakan:
@@ -1016,7 +923,7 @@ Lua disimpan sebagai string UTF-8 pada field `code`, sedangkan record tetap mema
 }
 ```
 
-Di JSON, baris baru dalam `code` di-escape sebagai `\n`; pada Lua source, itu adalah baris baru sungguhan. Jangan mengisi field `code` dengan objek JSON DSL. Batas source adalah 16 KiB UTF-8. Program akan divalidasi dengan interpreter firmware sebelum disimpan.
+Di JSON, baris baru dalam `code` di-escape sebagai `\n`; pada Lua source, itu adalah baris baru sungguhan. Jangan mengisi field `code` dengan objek JSON DSL. Batas source adalah 64 KiB UTF-8. Program akan divalidasi dengan interpreter firmware sebelum disimpan.
 
 Thumbnail OLED berukuran 16×16 piksel, monokrom, MSB-first. Representasi hex-nya harus tepat 64 digit (32 byte).
 
@@ -1024,15 +931,14 @@ Thumbnail OLED berukuran 16×16 piksel, monokrom, MSB-first. Representasi hex-ny
 
 1. Salin salah satu folder di [app-store-examples/](./app-store-examples/) dan edit `main.lua`. Pertahankan `draw()` dan callback dengan nama/argumen sesuai panduan ini.
 2. Ubah `code` di `record.json` agar source-nya sama dengan `main.lua`; pastikan `thumbnail.hex` sesuai dengan field `thumbnail`.
-3. Buka [app-store-admin.html](./app-store-admin.html) dari local web server dan pilih ZIP lengkap. Setelah ZIP diparse, periksa seluruh kolom yang terisi (termasuk dropdown `app/game`), lalu tekan satu tombol **Unggah ke Firebase RTDB**. ZIP dibatasi 2 MiB dan source Lua 16 KiB UTF-8.
+3. Buka [app-store-admin.html](./app-store-admin.html) dari local web server dan pilih ZIP lengkap. Setelah ZIP diparse, periksa seluruh kolom yang terisi (termasuk dropdown `app/game`), lalu tekan satu tombol **Unggah ke Firebase RTDB**. ZIP dibatasi 2 MiB dan source Lua 64 KiB UTF-8.
 4. Hubungkan perangkat ke Android app dan unduh aplikasi. Native tetap menjadi perantara katalog dan BLE; ia tidak mengeksekusi Lua atau perlu perubahan untuk format program ini.
 5. Firmware menerima source melalui BLE, memvalidasinya sebagai Lua text, menyimpannya di SPIFFS, lalu menjalankan interpreter saat aplikasi dibuka. Source invalid ditolak. Saat runtime terjadi error/batas terlampaui, aplikasi dihentikan dan UI kembali ke menu terkait. Partisi board harus menyertakan SPIFFS. Firmware memformat partisi SPIFFS bila mount gagal; proses ini menghapus semua file di partisi tersebut. Data aplikasi lama pada LittleFS tidak dipindahkan otomatis dan harus diunduh kembali.
 
 ## Catatan keamanan dan batasan
 
-- Jangan pernah memasukkan kredensial, token, atau rahasia dalam source program. Ini berlaku juga untuk header `Authorization` dan parameter `query`/`form` pada `net.*`: source program terlihat di katalog.
-- Data dari internet tidak tepercaya: periksa `res.ok` dan `res.data.success`, batasi ukuran dengan `max_response`, dan jangan mengeksekusi isinya (fungsi pemuat kode memang tidak tersedia).
+- Jangan pernah memasukkan kredensial, token, atau rahasia dalam source program.
 - Sandbox tidak membuat input uploader/database aman secara otomatis. Aturan RTDB menentukan siapa yang dapat membaca dan menulis; hindari aturan publik untuk produksi.
-- Source program dibatasi 16 KiB, alokasi interpreter 48 KiB, dan callback/initialization Lua masing-masing dibatasi sekitar 30.000 instruksi.
-- Satu-satunya jalur ke hardware adalah Device API (`vyn.request` dan pembungkusnya), `net` untuk internet, serta kanvas `screen`. Operasi hardware terbatas ke layar, status input, permintaan teks lewat keyboard virtual (`keyboard.request`), buzzer, LED RGB, serta pembacaan sensor gerak, baterai, suhu chip, waktu, dan tingkat suara mikrofon (pembacaan semuanya hanya-baca; tidak ada rekaman audio). Satu-satunya jalur keluar ke internet adalah tabel `net` (HTTP/HTTPS lewat ponsel, dengan validasi, batas ukuran/waktu, dan pemblokiran HTTP polos serta alamat lokal oleh ponsel). Program tidak dapat mengakses Wi-Fi, soket, BLE langsung, filesystem, proses lain, atau GPIO arbitrer.
+- Source program dibatasi 64 KiB; alokasi interpreter tetap 48 KiB tanpa PSRAM atau 512 KiB dengan PSRAM. Callback/initialization Lua masing-masing dibatasi sekitar 30.000 instruksi.
+- Satu-satunya jalur ke hardware adalah Device API (`vyn.request` dan pembungkusnya) serta kanvas `screen`. Operasi hardware terbatas ke layar, status input, permintaan teks lewat keyboard virtual (`keyboard.request`), buzzer, LED RGB, serta pembacaan sensor gerak, baterai, suhu chip, waktu, dan tingkat suara mikrofon (pembacaan semuanya hanya-baca; tidak ada rekaman audio). Program tidak dapat mengakses Wi-Fi, BLE langsung, filesystem, proses lain, atau GPIO arbitrer.
 - Memory exhaustion atau runtime error mengakhiri aplikasi. Gunakan state lokal kecil dan render layar di `draw()` alih-alih menjalankan loop.
