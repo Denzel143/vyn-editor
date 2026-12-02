@@ -1,6 +1,6 @@
 # Panduan Lua untuk Aplikasi VynWatch
 
-Program Apps dan Games yang diunduh dijalankan di firmware ESP32 menggunakan Lua 5.4. Ini Lua yang dibatasi agar sesuai dengan VynWatch, bukan akses Lua penuh ke perangkat. Seluruh akses perangkat melewati Device API berlapis (lihat [Arsitektur tiga lapisan dan Device API](#arsitektur-tiga-lapisan-dan-device-api)). Program dapat menggambar pada layar LCD berwarna (koordinat piksel atau posisi relatif), membaca input perangkat, membaca sensor gerak, baterai, suhu chip, dan waktu, mengontrol LED RGB, membaca tingkat suara mikrofon, meminta pengguna mengetik teks lewat keyboard virtual, mengeluarkan bunyi buzzer, menyimpan state sementara maupun data persisten per aplikasi/game di NVS, dan menangani callback input.
+Program Apps dan Games yang diunduh dijalankan di firmware ESP32 menggunakan Lua 5.4. Ini Lua yang dibatasi agar sesuai dengan VynWatch, bukan akses Lua penuh ke perangkat. Seluruh akses perangkat melewati Device API berlapis (lihat [Arsitektur tiga lapisan dan Device API](#arsitektur-tiga-lapisan-dan-device-api)). Program dapat menggambar pada layar LCD berwarna (koordinat piksel atau posisi relatif), membaca input perangkat, membaca sensor gerak, baterai, suhu chip, dan waktu, mengontrol LED RGB, membaca tingkat suara mikrofon, mengubah ucapan menjadi teks offline (`speech`), mengakses internet lewat ponsel (`net`, permintaan HTTP asinkron), meminta pengguna mengetik teks lewat keyboard virtual, mengeluarkan bunyi buzzer, menyimpan state sementara maupun data persisten per aplikasi/game di NVS, dan menangani callback input.
 
 ## Membuat paket aplikasi/game
 
@@ -62,7 +62,7 @@ Cara membuat paling mudah: buka bagian **Gambar ikon berwarna dengan kuas piksel
 
 ## Alur program
 
-Firmware menjalankan chunk Lua satu kali ketika aplikasi dibuka. Deklarasikan state di tingkat teratas, implementasikan `draw()` untuk menggambar layar, dan tambahkan callback input bila diperlukan. Firmware memanggil `draw()` pada setiap frame aplikasi; callback input dipanggil saat state input berubah atau menerima langkah. Program harus mendefinisikan `draw()`.
+Firmware menjalankan chunk Lua satu kali ketika aplikasi dibuka. Deklarasikan state di tingkat teratas, implementasikan `draw()` untuk menggambar layar, dan tambahkan callback input bila diperlukan. Firmware memanggil `draw()` pada setiap frame aplikasi; callback input dipanggil saat state input berubah atau menerima langkah, dan hasil `net` serta event `speech` dikirim ke callback masing-masing sebelum `draw()` frame berikutnya. Program harus mendefinisikan `draw()`.
 
 ```lua
 local count = 0
@@ -78,7 +78,7 @@ function on_touch(pad, touched)
 end
 ```
 
-Callback selain `draw()` opsional (termasuk `on_resize(width, height, orientation)`, dipanggil saat orientasi berubah, baik diputar pengguna maupun karena aplikasi meminta orientasi tertentu; lihat bagian *Orientasi layar*). Hindari loop tak berujung dan pekerjaan panjang di callback. Setiap pemanggilan dibatasi sekitar 30.000 instruksi Lua, dan seluruh state interpreter memiliki batas alokasi 48 KiB. Bila program melewati batas atau melempar error, firmware menghentikan aplikasi dan kembali ke menu aplikasinya.
+Callback selain `draw()` opsional (termasuk `on_resize(width, height, orientation)`, dipanggil saat orientasi berubah, baik diputar pengguna maupun karena aplikasi meminta orientasi tertentu; lihat bagian *Orientasi layar*). Hindari loop tak berujung dan pekerjaan panjang di callback. Setiap pemanggilan dibatasi sekitar 30.000 instruksi Lua, dan seluruh state interpreter memiliki batas alokasi 512 KiB pada perangkat dengan PSRAM (48 KiB bila tidak ada PSRAM). Bila program melewati batas atau melempar error, firmware menghentikan aplikasi dan kembali ke menu aplikasinya.
 
 ## Bahasa dasar
 
@@ -95,7 +95,7 @@ Lua dasar yang digunakan di contoh:
 | `true` / `false` / `nil` | Boolean dan nilai kosong. |
 | `math.max(a, b)` | Fungsi matematika; pustaka `math` tersedia. |
 
-Pustaka standar yang tersedia: `base` (sebagian fungsi berbahaya dibuang), `table`, `string` (tanpa `string.dump`), `math`, dan `utf8`. Fungsi pemuatan kode, file, sistem operasi, package/module, coroutine, debug, dan akses jaringan tidak tersedia. Variabel lokal diinisialisasi ulang saat aplikasi dibuka lagi; gunakan API `storage` untuk data yang perlu bertahan.
+Pustaka standar yang tersedia: `base` (sebagian fungsi berbahaya dibuang), `table`, `string` (tanpa `string.dump`), `math`, dan `utf8`. Fungsi pemuatan kode, file, sistem operasi, package/module, coroutine, debug, dan akses jaringan langsung (socket) tidak tersedia; internet hanya lewat tabel [`net`](#internet-net). Variabel lokal diinisialisasi ulang saat aplikasi dibuka lagi; gunakan API `storage` untuk data yang perlu bertahan.
 
 Untuk menyesuaikan runtime dengan toolchain ESP32, konfigurasi Lua menggunakan integer 32-bit dan floating-point 32-bit (`LUA_32BITS`). Hindari perhitungan yang mengandalkan integer 64-bit atau presisi `double`.
 
@@ -119,6 +119,7 @@ Aturan yang dijamin firmware:
 - Provider HAL **tidak pernah** menyentuh Lua. Ia hanya mengisi nilai sesuai skema; validasi dan format dilakukan broker.
 - Mengganti sensor atau board hanya mengubah provider terkait (`vynBind(...)`). Skema, aplikasi Lua, simulator, dan panduan ini tidak berubah, sehingga satu aplikasi berjalan di perangkat keras berbeda.
 - Resource yang tidak punya provider di suatu perangkat menghasilkan `error = "unsupported"`; aplikasi bisa memeriksanya lebih dulu dengan `vyn.has(resource)`.
+- Layanan asinkron `net.http` ([internet](#internet-net)) dan `speech.transcribe` ([suara ke teks](#suara-ke-teks-speech)) memakai provider HAL sendiri (`vynNetBind`, `vynSpeechBind`) dan tabel Lua sendiri (`net`, `speech`). Keduanya bukan resource `vyn.request`: `vyn.request("net.http")` menghasilkan `unknown_resource`. Periksa keberadaannya dengan `vyn.has("net.http")` / `vyn.has("speech.transcribe")`.
 
 Kategori API:
 
@@ -127,6 +128,8 @@ Kategori API:
 | Data hardware (baca) | gerak, baterai, suhu, waktu, tingkat suara, status pad/SW, uptime | `vyn.request` |
 | Aktuator (perintah) | LED RGB, buzzer | `vyn.request` dengan params |
 | Event input | `on_touch`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_pointer` | callback (format sudah kanonik) |
+| Internet | permintaan HTTP/HTTPS lewat ponsel, asinkron | tabel `net` (`vyn.has("net.http")`) |
+| Suara ke teks | transkripsi offline di ponsel | tabel `speech` (`vyn.has("speech.transcribe")`) |
 | Layanan platform | `storage`, `keyboard.request`, `app.keep_alive`, metadata `app` | tabel masing-masing; bukan data hardware |
 | Orientasi layar | meminta orientasi tertentu selama aplikasi/game tampil | `vyn.request("display.orientation", ...)` atau `screen.lock_orientation(...)` |
 | Permukaan gambar | `screen.*` (kanvas warna 320x192 landscape atau 240x272 potret; posisi berupa piksel atau ekspresi relatif) | tabel `screen`; ukuran juga ada di `device.info` |
@@ -153,7 +156,7 @@ Satu bentuk request untuk semua data perangkat. Hasilnya selalu tabel envelope y
 
 `vyn.request` tidak melempar error Lua untuk kegagalan hardware atau parameter; periksa `ok`. Hanya argumen yang bukan string (nama) atau bukan tabel (params) yang melempar error. Pembungkus lama (`imu.angle()` dan lainnya) tetap berperilaku seperti sebelumnya: mengembalikan `nil` bila belum siap dan melempar error untuk parameter salah.
 
-Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `3`).
+Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `5`). `vyn.list()` juga memuat `net.http` dan `speech.transcribe` bila perangkat mendukungnya.
 
 ### Daftar resource v1
 
@@ -161,7 +164,7 @@ Resource baca (tanpa parameter kecuali disebut):
 
 | Resource | Field `data` | Satuan dan rentang | Pembungkus lama |
 |---|---|---|---|
-| `device.info` | `api`, `display_w`, `display_h`, `pads`, `color`, `touch`, `net`, `speech` | integer / boolean (`speech` = perangkat punya suara ke teks; API versi 5) | - |
+| `device.info` | `api`, `display_w`, `display_h`, `pads`, `color`, `touch`, `net`, `speech` | integer / boolean (`net` = perangkat punya akses internet, `speech` = suara ke teks; API versi 5). `display_w` / `display_h` adalah konstanta kontrak API (320 x 216), **bukan** ukuran kanvas aplikasi: untuk tata letak pakai `screen.width()` / `screen.height()` | - |
 | `system.uptime` | `ms` | ms sejak boot | `input.millis()` |
 | `system.time` | `weekday` (1=Sen..7=Min), `day`, `month`, `year`, `hour`, `minute`, `second` | integer; `not_ready` bila jam belum sinkron | `device.time()` |
 | `system.temperature` | `celsius` | float, -50..200 | `device.temperature()` |
@@ -171,6 +174,7 @@ Resource baca (tanpa parameter kecuali disebut):
 | `audio.level` | `level` | integer 0..100, skala relatif; `busy` bila mikrofon dipakai perekam suara | `mic.level()` |
 | `input.pad` (param `pad` 1..4, wajib) | `down` | boolean | `input.touch(pad)` |
 | `input.switch` | `down` | boolean | `input.sw()` |
+| `input.touch` | `down`, `x`, `y` | boolean, piksel; `x` 0..319, `y` 0..215 (dijepit skema). `unsupported` pada perangkat tanpa provider layar sentuh | `input.pointer()` |
 
 Resource perintah (tanpa `data`; sukses = `ok = true`):
 
@@ -207,13 +211,13 @@ function on_sw(pressed)
 end
 ```
 
-Parameter bertipe string dapat dibatasi daftar nilai sah lewat `choices` di `VynParamSpec` (contoh `lock` pada `display.orientation`: `"portrait|landscape|auto"`); broker menolak nilai lain dengan `bad_param` sebelum provider dipanggil. Menambah resource baru berarti: (1) tambah entri di tabel skema `src/vyn_api.cpp` dan `VynId` di `src/vyn_api.h`, (2) tulis provider di bagian "PROVIDER HAL" lalu `vynBind(...)`, (3) tambahkan definisi yang sama di prelude simulator dan di tabel ini.
+Parameter bertipe string dapat dibatasi daftar nilai sah lewat `choices` di `VynParamSpec` (contoh `lock` pada `display.orientation`: `"portrait|landscape|auto"`); broker menolak nilai lain dengan `bad_param` sebelum provider dipanggil. Menambah resource baru berarti: (1) tambah entri di tabel skema `src/vyn_api.cpp` dan `VynId` di `src/vyn_api.h`, (2) tulis provider di bagian "PROVIDER HAL" lalu `vynBind(...)`, (3) tambahkan definisi yang sama di prelude simulator dan di tabel ini. Layanan asinkron seperti `net` dan `speech` tidak memakai `VynId`: ia punya struct provider sendiri di `vyn_api.h` (`VynNetProvider`, `VynSpeechProvider`) yang diikat lewat `vynNetBind` / `vynSpeechBind`.
 
 ## API perangkat
 
 ### Layar LCD dan sistem posisi
 
-Area gambar aplikasi berwarna (RGB) dan **ukurannya mengikuti orientasi layar**: **320×192 piksel** pada landscape (layar 320×240) atau **240×272 piksel** pada potret (layar 240×320). Pengguna memutar orientasi lewat tombol *rotate* di kanan bar navigasi, sehingga **program tidak boleh mengasumsikan ukuran tetap**: baca `screen.width()` / `screen.height()` atau pakai ekspresi relatif dan `screen.split` (lihat *Orientasi layar* di bawah). Di bawah ini angka 320×192 adalah ukuran landscape. Area itu berada di antara dua bar sistem. Di atasnya ada bar judul setinggi 24 piksel (nama aplikasi dan tombol tutup), dan di bawahnya ada **bar navigasi kosong setinggi 24 piksel** (setinggi kotak navigasi) yang berisi kotak navigasi sistem; keduanya digambar firmware. Koordinat `(0, 0)` Lua berada tepat di bawah bar judul, dan titik paling bawah adalah `screen.height() - 1` (`y = 191` pada landscape, `y = 271` pada potret). Ini adalah batas resolusi virtual aplikasi: semua yang berada di luar area (termasuk di atas kedua bar) dipotong, dan sentuhan di kedua bar tidak diteruskan ke Lua. Jangan menaruh tombol atau elemen penting di dekat tepi bawah yang membutuhkan area di bawahnya; gunakan `screen.height()` atau ekspresi relatif seperti `"100%-8"` agar tata letak mengikuti tinggi area. Warna berupa bilangan bulat `0xRRGGBB` (lihat `screen.rgb` dan `screen.hsv`); bila argumen warna dihilangkan dipakai warna pena (`screen.color`, default putih di awal tiap frame).
+Area gambar aplikasi berwarna (RGB) dan **ukurannya mengikuti orientasi layar**: **320×192 piksel** pada landscape (layar 320×240) atau **240×272 piksel** pada potret (layar 240×320). Pengguna memutar orientasi lewat tombol *rotate* di kanan bar navigasi, sehingga **program tidak boleh mengasumsikan ukuran tetap**: baca `screen.width()` / `screen.height()` atau pakai ekspresi relatif dan `screen.split` (lihat *Orientasi layar* di bawah). Di bawah ini angka 320×192 adalah ukuran landscape. Area itu berada di antara dua bar sistem. Di atasnya ada bar judul setinggi 24 piksel (nama aplikasi dan tombol tutup), dan di bawahnya ada **bar navigasi kosong setinggi 24 piksel** (setinggi kotak navigasi) yang berisi kotak navigasi sistem; keduanya digambar firmware. Koordinat `(0, 0)` Lua berada tepat di bawah bar judul, dan titik paling bawah adalah `screen.height() - 1` (`y = 191` pada landscape, `y = 271` pada potret). Ini adalah batas resolusi virtual aplikasi: semua yang berada di luar area (termasuk di atas kedua bar) dipotong, dan sentuhan di kedua bar tidak diteruskan ke Lua. `device.info` melaporkan konstanta kontrak `display_w = 320` dan `display_h = 216` (tepi bawah area aplikasi pada layar fisik, tanpa bar navigasi); itu bukan ukuran kanvas `screen`, jadi jangan dipakai untuk tata letak. Jangan menaruh tombol atau elemen penting di dekat tepi bawah yang membutuhkan area di bawahnya; gunakan `screen.height()` atau ekspresi relatif seperti `"100%-8"` agar tata letak mengikuti tinggi area. Warna berupa bilangan bulat `0xRRGGBB` (lihat `screen.rgb` dan `screen.hsv`); bila argumen warna dihilangkan dipakai warna pena (`screen.color`, default putih di awal tiap frame).
 
 #### Dua cara menentukan posisi dan ukuran
 
@@ -539,7 +543,7 @@ Aplikasi dapat menerima koordinat jari di layar LCD. Ada dua cara, dan memakai s
 | Cara | Penggunaan |
 |---|---|
 | `on_pointer(state, x, y)` | Callback event. Cukup mendefinisikan fungsi ini agar mode pointer aktif. |
-| `input.pointer()` | Polling di `draw()`. Menghasilkan tiga nilai `down, x, y`, atau `nil` bila layar sentuh tidak ada. Memanggilnya menyalakan mode pointer selama ±1,5 detik sejak panggilan terakhir. |
+| `input.pointer()` | Polling di `draw()`. Menghasilkan tiga nilai `down, x, y`, atau `nil` bila layar sentuh tidak ada. Memanggilnya menyalakan mode pointer selama ±1,5 detik sejak panggilan terakhir. Ia dibungkus di atas resource `input.touch`, sehingga `x` dijepit 0..319 dan `y` dijepit 0..215 oleh skema; untuk koordinat penuh di potret (`y` sampai 271) pakai `on_pointer`. |
 
 Argumen `on_pointer`:
 
@@ -770,6 +774,161 @@ function on_text(text, submitted)
 end
 ```
 
+### Internet (`net`)
+
+Aplikasi dapat mengakses internet lewat **ponsel** yang tersambung (aplikasi Native): jam mengirim permintaan lewat relay BLE, ponsel menjalankan HTTP/TLS sungguhan, lalu jawabannya kembali ke jam. Resource: `net.http` (`vyn.has("net.http")`, `net.online()`, atau `vyn.request("device.info").data.net`). Tanpa ponsel yang tersambung, permintaan langsung gagal dengan galat `link` / `disconnected`.
+
+**Asinkron, tidak pernah memblokir.** `net.request` hanya memulai permintaan dan langsung kembali dengan sebuah `id`. Hasilnya tiba kemudian: lewat **callback** `callback(res, id)` yang dipanggil sebelum `draw()` frame berikutnya, atau lewat **polling** `net.poll(id)` di `draw()`. Pilih salah satu cara untuk setiap permintaan. Aplikasi hanya melihat bentuk kanonik (status HTTP, header berhuruf kecil, body berupa byte mentah, dan galat berstruktur), bukan detail jalur BLE atau ponsel.
+
+| Fungsi | Hasil |
+|---|---|
+| `net.request(opsi [, callback])` | Memulai permintaan. Sukses: `id` (integer). Gagal: `nil, galat` (tabel galat, bentuknya sama dengan hasil gagal di bawah, `id = 0`). `opsi` adalah tabel (lihat di bawah). |
+| `net.request(url [, callback])` | Singkatan untuk GET. |
+| `net.get(url [, opsi [, callback]])`, `net.head(...)`, `net.delete(...)` | Pintasan; `method` dan `url` diisi otomatis. |
+| `net.post(url, body_atau_form [, opsi [, callback]])`, `net.put(...)`, `net.patch(...)` | Pintasan dengan isi: argumen ke-2 berupa **string** menjadi `body`, berupa **tabel** menjadi `form`. |
+| `net.poll(id)` | `nil` bila masih berjalan; **tabel hasil** sekali saja bila sudah selesai (setelah itu `id` dilepas); `false` bila `id` tidak dikenal atau sudah diambil. |
+| `net.cancel(id)` | Membatalkan permintaan. `true` bila ada, `false` bila `id` tidak dikenal. Tidak ada callback setelahnya. |
+| `net.pending()` | Jumlah permintaan milik aplikasi ini yang belum selesai dan belum diambil. |
+| `net.online()` | `true` bila ponsel tersambung. |
+| `net.urlencode(teks)` | Percent-encoding (`A-Z a-z 0-9 - _ . ~` tetap, sisanya `%XX`). |
+| `net.base64(teks)`, `net.unbase64(teks)` | Base64. `unbase64` juga menerima base64url dan menghasilkan `nil, "invalid base64"` bila tidak valid. |
+| `net.basic_auth(user [, pass])` | String `"Basic ..."` siap dipakai sebagai nilai header `Authorization`. |
+
+Opsi `net.request` (hanya `url` yang wajib):
+
+| Opsi | Tipe | Arti |
+|---|---|---|
+| `url` | string | `http://` atau `https://`, maksimal 512 karakter. Fragmen `#...` dibuang (tidak pernah dikirim). Spasi dan karakter kontrol ditolak: encode dengan `net.urlencode`. |
+| `method` | string | `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, atau `HEAD` (huruf besar/kecil boleh). Default `GET`, atau `POST` bila ada `body` / `form`. |
+| `headers` | tabel `{nama = nilai}` | Nilai berupa string atau angka. Maksimal 12 header, total ≤ 1536 byte. |
+| `query` | tabel `{nama = nilai}` | Ditambahkan ke URL sebagai `?a=1&b=2` (atau `&...` bila URL sudah punya `?`). Nama dan nilai **di-encode otomatis**; jangan di-encode dua kali. Nilai: string, angka, atau boolean. |
+| `form` | tabel `{nama = nilai}` | Dikirim sebagai `application/x-www-form-urlencoded` (di-encode otomatis). Tidak boleh bersamaan dengan `body`. |
+| `body` | string | Isi mentah (teks, JSON, ...). Tidak boleh untuk `GET` / `HEAD`. |
+| `content_type` | string | Mengisi header `Content-Type`; menang atas `Content-Type` di `headers`. Untuk `form` otomatis `application/x-www-form-urlencoded`. |
+| `timeout` | ms | 1000..60000, default 15000. |
+| `max_response` | byte | 1..98304, default 16384. Jawaban yang lebih besar **dipotong** (`truncated = true`), bukan galat. |
+| `redirect` | boolean | Ikuti redirect (default `true`). |
+
+Header yang diatur ponsel dan **tidak boleh** dipakai aplikasi: `Host`, `Content-Length`, `Connection`, `Transfer-Encoding`, `Upgrade`, `Expect`, `TE`, `Trailer`, `Keep-Alive`, `Accept-Encoding`, `X-HTTP-Method-Override`, serta semua yang berawalan `Proxy-` atau `Sec-`. Memakainya menghasilkan galat `app` / `bad_request`.
+
+Batas: body permintaan ≤ 32768 byte; **maksimal 4 permintaan berjalan sekaligus per aplikasi** (yang kelima ditolak dengan `app` / `too_many_requests`; tunggu satu selesai). Perangkat menjalankan beberapa permintaan secara paralel dan menjadwalkan sisanya.
+
+#### Hasil
+
+Callback dan `net.poll` memberi tabel envelope yang bentuknya selalu sama:
+
+```lua
+-- jawaban HTTP diterima (status berapa pun, termasuk 404 / 500)
+{ ok = true, resource = "net.http", ts = 123456, id = 3,
+  data = { status = 200, success = true, reason = "OK",
+           headers = { ["content-type"] = "application/json" },
+           body = "...", bytes = 1234, truncated = false, elapsed_ms = 840 } }
+-- gagal di jalur (tidak ada jawaban HTTP)
+{ ok = false, resource = "net.http", ts = 123456, id = 3,
+  error = "timeout", stage = "net", detail = "Request timed out" }
+```
+
+| Field `data` | Arti |
+|---|---|
+| `status`, `reason` | Kode dan teks status HTTP. |
+| `success` | `true` bila `status` 200..299. |
+| `headers` | Tabel `nama = nilai`; nama huruf kecil. Header berulang: yang terakhir menang. |
+| `body` | Isi jawaban sebagai string Lua (byte mentah, bisa biner). |
+| `bytes` | Panjang `body` dalam byte. |
+| `truncated` | `true` bila jawaban lebih besar dari `max_response` dan dipotong. |
+| `elapsed_ms` | Waktu dari permintaan dimulai sampai jawaban tiba. |
+
+**Status HTTP 4xx/5xx bukan galat transport:** tetap `ok = true` dengan `data.status = 404` dan seterusnya. Periksa `data.success` atau `data.status`. `ok = false` hanya bila tidak ada jawaban HTTP yang bisa dipakai.
+
+#### Galat
+
+Setiap galat membawa **tahap** (di mana gagalnya), **kode** (`error`), dan pesan (`detail`):
+
+| `stage` | Artinya | Kode yang umum |
+|---|---|---|
+| `app` | Ditolak sebelum menyentuh apa pun | `bad_request` (parameter salah; `detail` menjelaskan), `too_many_requests`, `cancelled` |
+| `device` | Gagal di jam sebelum dikirim | `no_memory`, `queue_full`, `unsupported` (perangkat tanpa provider internet) |
+| `link` | Tautan jam ↔ ponsel | `disconnected` (ponsel tidak tersambung), `upload_failed`, `timeout` (ponsel tidak menjawab) |
+| `phone` | Di ponsel, sebelum menyentuh internet | tidak ada internet, HTTP polos (`http://`) diblokir, alamat lokal diblokir. Kodenya ditentukan aplikasi Native; andalkan `stage` dan `detail`, bukan kode tertentu |
+| `net` | Di internet | `dns`, `connect`, `timeout`, `tls`, `io`, `redirect` |
+| `response` | Jawaban diterima tetapi tidak bisa dipakai | `too_large`, `malformed` |
+
+Kesalahan **tipe** pada argumen (misalnya `url` bukan string, `timeout` bukan angka, `body` dan `form` sekaligus, callback bukan fungsi) melempar runtime error Lua dan menghentikan aplikasi, seperti API lain. Semua kegagalan lain (URL tidak valid, header terlarang, terlalu banyak permintaan, ponsel putus) **tidak** melempar error: `net.request` mengembalikan `nil, galat`, atau galat tiba di callback / `net.poll`.
+
+#### Aturan penting
+
+- Semua permintaan milik aplikasi dibatalkan otomatis saat aplikasi ditutup, disuspend, atau error. Callback tidak dipanggil lagi.
+- Callback boleh langsung meminta permintaan baru; slotnya sudah bebas saat callback dipanggil. Tiap callback punya anggaran instruksi sendiri (±30.000).
+- `body` disalin ke memori Lua dan ikut dihitung dalam batas alokasi interpreter (512 KiB dengan PSRAM, **48 KiB tanpa PSRAM**). Pilih `max_response` sekecil yang cukup. Jangan menyimpan banyak jawaban besar sekaligus.
+- Tidak ada pustaka JSON. Ambil nilai dari jawaban kecil dengan `string.match` / `string.find`, dan jangan mengurai jawaban besar dalam satu panggilan (batas ±30.000 instruksi per callback atau `draw()`); bagi pekerjaannya ke beberapa frame.
+- Jangan menaruh kunci API atau token di source program: source tersimpan di katalog. Bila perlu, minta pengguna mengetiknya lewat [keyboard virtual](#keyboard-virtual-input-teks) dan simpan di `storage`.
+- Permintaan memakai baterai dan tautan BLE yang lambat. Jangan mengirim permintaan setiap frame; kirim saat ada aksi pengguna atau dengan jeda wajar, dan pakai `net.pending()` / flag agar tidak menumpuk.
+
+Contoh dengan callback (SW memulai, hasil tampil di layar):
+
+```lua
+local status = "Tekan SW untuk mengambil data"
+local req = nil
+
+local function on_result(res)
+  req = nil
+  if not res.ok then
+    status = res.stage .. "/" .. res.error             -- mis. link/disconnected, net/timeout
+  elseif not res.data.success then
+    status = "HTTP " .. res.data.status                 -- mis. 404
+  else
+    local temp = res.data.body:match('"temp"%s*:%s*(-?[%d%.]+)')
+    status = temp and ("Suhu: " .. temp .. " C") or "Data tidak dikenali"
+  end
+end
+
+function draw()
+  screen.clear(screen.rgb(10, 12, 24))
+  screen.text(4, 8, status, screen.rgb(255, 255, 255))
+end
+
+function on_sw(pressed)
+  if not pressed or req then return end
+  if not net.online() then status = "Ponsel tidak tersambung"; return end
+  local id, err = net.get("https://api.example.com/weather",
+                          { query = { city = "Semarang" }, timeout = 8000, max_response = 2048 }, on_result)
+  if id then req = id; status = "Mengambil..." else status = err.detail end
+end
+```
+
+Contoh polling dengan POST form (tabel menjadi `form`):
+
+```lua
+local id, result = nil, "-"
+
+function on_sw(pressed)
+  if not pressed or id then return end
+  local err
+  id, err = net.post("https://api.example.com/echo", { name = "VYN", n = 3 })
+  if not id then result = err.detail end
+end
+
+function draw()
+  if id then
+    local res = net.poll(id)                            -- nil = masih berjalan
+    if res then
+      id = nil
+      result = res.ok and ("HTTP " .. res.data.status) or (res.stage .. "/" .. res.error)
+    end
+  end
+  screen.clear()
+  screen.text(4, 8, result)
+end
+```
+
+**Di simulator,** permintaan dijalankan dengan `fetch()` browser, jadi "internet perangkat" adalah koneksi komputer Anda. Validasi, batas, bentuk hasil, dan galat tahap `app` identik dengan perangkat. Kotak **Ponsel tersambung** di panel simulator mensimulasikan ponsel putus (`link` / `disconnected`, juga untuk `speech`); HTTP polos dan alamat lokal ditolak dengan tahap `phone` (kode `blocked` di simulator). Perbedaan yang perlu diingat:
+
+- **CORS berlaku di simulator.** Server harus mengizinkan origin halaman creator; bila tidak, hasilnya `net` / `connect` dengan pesan yang menyebut CORS. Di perangkat tidak ada CORS, jadi permintaan yang gagal di simulator karena CORS bisa tetap berhasil di jam.
+- Browser tidak membedakan `dns`, `connect`, dan `tls`; semuanya muncul sebagai `connect`. Header jawaban terbatas pada yang diekspos server (`Access-Control-Expose-Headers`).
+- `body` diperlakukan sebagai teks UTF-8; body biner tidak dipertahankan byte demi byte (simulator memberi peringatan di log).
+- `redirect = false` tidak bisa menampilkan jawaban 3xx di browser (hasilnya `net` / `redirect`).
+- Antrean paralel jam (beberapa permintaan jalan, sisanya antre) tidak disimulasikan; hanya batas 4 permintaan per aplikasi yang berlaku.
+
 ### Suara ke teks (`speech`)
 
 Mengubah ucapan menjadi teks **offline**: tanpa internet, tanpa kunci API, tanpa layanan pihak ketiga. Mesinnya Whisper Small (Q5_1, multibahasa) yang berjalan di aplikasi Native (ponsel). Resource: `speech.transcribe` (`vyn.has("speech.transcribe")`, atau `speech.available()`).
@@ -865,7 +1024,7 @@ function draw()
 end
 ```
 
-Di simulator, mesinnya adalah Web Speech API browser (disarankan Chrome atau Edge; butuh izin mikrofon). Perilakunya sama dengan perangkat: hasil tidak pernah sampai ke program sebelum rekaman berhenti, dan slider "batas rekam STT" mensimulasikan memori yang habis (event `stopped` dengan `by = "system"`). Perbedaan: `language = "auto"` memakai bahasa browser (Web Speech API tidak punya deteksi bahasa), dan tahap `loading` hanya disimulasikan.
+Di simulator, mesinnya adalah Web Speech API browser (disarankan Chrome atau Edge; butuh izin mikrofon). Perilakunya sama dengan perangkat: hasil tidak pernah sampai ke program sebelum rekaman berhenti, dan slider "batas rekam STT" mensimulasikan memori yang habis (event `stopped` dengan `by = "system"`). Perbedaan: `language = "auto"` memakai bahasa browser (Web Speech API tidak punya deteksi bahasa), dan tahap `loading` hanya disimulasikan. Kotak **Ponsel tersambung** di simulator juga berlaku di sini: bila dimatikan, `speech.start` gagal dengan `link` / `disconnected` dan `speech.online()` menghasilkan `false`.
 
 ### Metadata dan kontrol aplikasi
 
@@ -980,14 +1139,15 @@ Thumbnail OLED berukuran 16×16 piksel, monokrom, MSB-first. Representasi hex-ny
 1. Salin salah satu folder di [app-store-examples/](./app-store-examples/) dan edit `main.lua`. Pertahankan `draw()` dan callback dengan nama/argumen sesuai panduan ini.
 2. Ubah `code` di `record.json` agar source-nya sama dengan `main.lua`; pastikan `thumbnail.hex` sesuai dengan field `thumbnail`.
 3. Buka [app-store-admin.html](./app-store-admin.html) dari local web server dan pilih ZIP lengkap. Setelah ZIP diparse, periksa seluruh kolom yang terisi (termasuk dropdown `app/game`), lalu tekan satu tombol **Unggah ke Firebase RTDB**. ZIP dibatasi 2 MiB dan source Lua 64 KiB UTF-8.
-4. Hubungkan perangkat ke Android app dan unduh aplikasi. Native tetap menjadi perantara katalog dan BLE; ia tidak mengeksekusi Lua atau perlu perubahan untuk format program ini.
+4. Hubungkan perangkat ke Android app dan unduh aplikasi. Native tetap menjadi perantara katalog dan BLE; ia tidak mengeksekusi Lua atau perlu perubahan untuk format program ini. Untuk program yang memakai `net` dan `speech`, Native juga mengerjakan permintaan HTTP dan transkripsi suara atas permintaan firmware.
 5. Firmware menerima source melalui BLE, memvalidasinya sebagai Lua text, menyimpannya di SPIFFS, lalu menjalankan interpreter saat aplikasi dibuka. Source invalid ditolak. Saat runtime terjadi error/batas terlampaui, aplikasi dihentikan dan UI kembali ke menu terkait. Partisi board harus menyertakan SPIFFS. Firmware memformat partisi SPIFFS bila mount gagal; proses ini menghapus semua file di partisi tersebut. Data aplikasi lama pada LittleFS tidak dipindahkan otomatis dan harus diunduh kembali.
 
 ## Catatan keamanan dan batasan
 
-- Jangan pernah memasukkan kredensial, token, atau rahasia dalam source program.
+- Jangan pernah memasukkan kredensial, token, atau rahasia dalam source program. Ini berlaku juga untuk kunci API yang dipakai lewat `net`: source tersimpan di katalog dan dapat dibaca.
 - Sandbox tidak membuat input uploader/database aman secara otomatis. Aturan RTDB menentukan siapa yang dapat membaca dan menulis; hindari aturan publik untuk produksi.
-- Source program dibatasi 64 KiB, alokasi interpreter 48 KiB, dan callback/initialization Lua masing-masing dibatasi sekitar 30.000 instruksi.
-- Satu-satunya jalur ke hardware adalah Device API (`vyn.request` dan pembungkusnya) serta kanvas `screen`. Operasi hardware terbatas ke layar, status input, permintaan teks lewat keyboard virtual (`keyboard.request`), suara ke teks (`speech`), buzzer, LED RGB, serta pembacaan sensor gerak, baterai, suhu chip, waktu, dan tingkat suara mikrofon (pembacaan semuanya hanya-baca; tidak ada rekaman audio). Program tidak dapat mengakses Wi-Fi, BLE langsung, filesystem, proses lain, atau GPIO arbitrer.
+- Source program dibatasi 64 KiB, alokasi interpreter 512 KiB (48 KiB pada perangkat tanpa PSRAM), dan callback/initialization Lua masing-masing dibatasi sekitar 30.000 instruksi.
+- Satu-satunya jalur ke hardware adalah Device API (`vyn.request` dan pembungkusnya) serta kanvas `screen`. Operasi hardware terbatas ke layar, status input, permintaan teks lewat keyboard virtual (`keyboard.request`), suara ke teks (`speech`), buzzer, LED RGB, serta pembacaan sensor gerak, baterai, suhu chip, waktu, dan tingkat suara mikrofon (pembacaan semuanya hanya-baca; tidak ada rekaman audio). Satu-satunya jalur ke internet adalah `net` (HTTP/HTTPS lewat ponsel; maksimal 4 permintaan sekaligus, body permintaan ≤ 32 KiB, jawaban ≤ 96 KiB, header sensitif diblokir). Program tidak dapat mengakses Wi-Fi, socket, BLE langsung, filesystem, proses lain, atau GPIO arbitrer.
+- Internet (`net`): selalu periksa `ok` dan `data.success`; permintaan dibatalkan saat aplikasi ditutup; jangan membuat permintaan tiap frame; `max_response` ikut menentukan pemakaian memori Lua.
 - Memory exhaustion atau runtime error mengakhiri aplikasi. Gunakan state lokal kecil dan render layar di `draw()` alih-alih menjalankan loop.
 - Suara ke teks (`speech`): satu sesi per perangkat; rekaman selalu di-buffer dulu dan dikirim setelah berhenti (tidak ada streaming); durasi dibatasi memori jam yang tersedia, dan bila habis sistem menghentikan rekaman dan memberi tahu lewat event `stopped`. Sesi dibuang otomatis saat program ditutup. Audio tidak pernah bisa dibaca program; hanya teks hasilnya.
