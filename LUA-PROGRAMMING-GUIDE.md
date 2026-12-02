@@ -78,7 +78,7 @@ function on_touch(pad, touched)
 end
 ```
 
-Callback selain `draw()` opsional (termasuk `on_resize(width, height, orientation)`, dipanggil saat pengguna memutar orientasi; lihat bagian *Orientasi layar*). Hindari loop tak berujung dan pekerjaan panjang di callback. Setiap pemanggilan dibatasi sekitar 30.000 instruksi Lua, dan seluruh state interpreter memiliki batas alokasi 48 KiB. Bila program melewati batas atau melempar error, firmware menghentikan aplikasi dan kembali ke menu aplikasinya.
+Callback selain `draw()` opsional (termasuk `on_resize(width, height, orientation)`, dipanggil saat orientasi berubah, baik diputar pengguna maupun karena aplikasi meminta orientasi tertentu; lihat bagian *Orientasi layar*). Hindari loop tak berujung dan pekerjaan panjang di callback. Setiap pemanggilan dibatasi sekitar 30.000 instruksi Lua, dan seluruh state interpreter memiliki batas alokasi 48 KiB. Bila program melewati batas atau melempar error, firmware menghentikan aplikasi dan kembali ke menu aplikasinya.
 
 ## Bahasa dasar
 
@@ -128,6 +128,7 @@ Kategori API:
 | Aktuator (perintah) | LED RGB, buzzer | `vyn.request` dengan params |
 | Event input | `on_touch`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_pointer` | callback (format sudah kanonik) |
 | Layanan platform | `storage`, `keyboard.request`, `app.keep_alive`, metadata `app` | tabel masing-masing; bukan data hardware |
+| Orientasi layar | meminta orientasi tertentu selama aplikasi/game tampil | `vyn.request("display.orientation", ...)` atau `screen.lock_orientation(...)` |
 | Permukaan gambar | `screen.*` (kanvas warna 320x192 landscape atau 240x272 potret; posisi berupa piksel atau ekspresi relatif) | tabel `screen`; ukuran juga ada di `device.info` |
 
 ### `vyn.request(resource [, params])`
@@ -152,7 +153,7 @@ Satu bentuk request untuk semua data perangkat. Hasilnya selalu tabel envelope y
 
 `vyn.request` tidak melempar error Lua untuk kegagalan hardware atau parameter; periksa `ok`. Hanya argumen yang bukan string (nama) atau bukan tabel (params) yang melempar error. Pembungkus lama (`imu.angle()` dan lainnya) tetap berperilaku seperti sebelumnya: mengembalikan `nil` bila belum siap dan melempar error untuk parameter salah.
 
-Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `1`).
+Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `3`).
 
 ### Daftar resource v1
 
@@ -178,6 +179,12 @@ Resource perintah (tanpa `data`; sukses = `ok = true`):
 | `indicator.rgb` | `r`, `g`, `b` integer 0..255, atau `auto = true` | Mengambil alih LED dengan warna tetap, atau melepasnya ke ambient. | `rgb.set(r, g, b)`, `rgb.auto()` |
 | `audio.tone` | `freq` 100..10000 Hz, `ms` 1..2000 (keduanya wajib) | Dibunyikan lewat buzzer; diabaikan bila sistem dimute. | `sound.buzzer(freq, ms)` |
 
+Resource baca + tulis (param opsional; tanpa param = hanya membaca status):
+
+| Resource | Params | Field `data` | Keterangan | Pembungkus |
+|---|---|---|---|---|
+| `display.orientation` | `lock` (string, opsional): `"portrait"`, `"landscape"`, atau `"auto"` | `orientation` (`"portrait"` / `"landscape"`, yang SEDANG berlaku), `lock` (permintaan aplikasi saat ini), `locked` (boolean, `true` bila `lock` bukan `"auto"`) | Meminta orientasi tertentu selama aplikasi tampil; `"auto"` melepas permintaan. Nilai `lock` selain tiga di atas = `bad_param`; potret pada perangkat tanpa PSRAM = `unsupported`. Lihat *Meminta orientasi tertentu*. | `screen.lock_orientation(mode)`, `screen.unlock_orientation()`, `screen.is_orientation_locked()` |
+
 Contoh:
 
 ```lua
@@ -200,7 +207,7 @@ function on_sw(pressed)
 end
 ```
 
-Menambah resource baru berarti: (1) tambah entri di tabel skema `src/vyn_api.cpp` dan `VynId` di `src/vyn_api.h`, (2) tulis provider di bagian "PROVIDER HAL" lalu `vynBind(...)`, (3) tambahkan definisi yang sama di prelude simulator dan di tabel ini.
+Parameter bertipe string dapat dibatasi daftar nilai sah lewat `choices` di `VynParamSpec` (contoh `lock` pada `display.orientation`: `"portrait|landscape|auto"`); broker menolak nilai lain dengan `bad_param` sebelum provider dipanggil. Menambah resource baru berarti: (1) tambah entri di tabel skema `src/vyn_api.cpp` dan `VynId` di `src/vyn_api.h`, (2) tulis provider di bagian "PROVIDER HAL" lalu `vynBind(...)`, (3) tambahkan definisi yang sama di prelude simulator dan di tabel ini.
 
 ## API perangkat
 
@@ -388,7 +395,63 @@ function on_resize(w, h, orientation)
 end
 ```
 
-Yang dilakukan firmware (bukan aplikasi): bar judul 24 px di atas dan bar navigasi 24 px di bawah (handle + tombol rotate) tetap digambar sistem dan otomatis menyesuaikan lebar; orientasi disimpan dan dipulihkan saat perangkat dinyalakan; layar sistem yang belum punya tata letak potret (Home, chat, dsb.) ditampilkan dalam mode kompatibilitas berskala 75% di tengah layar.
+Yang dilakukan firmware (bukan aplikasi): bar judul 24 px di atas dan bar navigasi 24 px di bawah (handle + tombol rotate) tetap digambar sistem dan otomatis menyesuaikan lebar; orientasi pilihan pengguna disimpan dan dipulihkan saat perangkat dinyalakan (orientasi yang diminta aplikasi tidak pernah disimpan); layar sistem yang belum punya tata letak potret (Home, chat, dsb.) ditampilkan dalam mode kompatibilitas berskala 75% di tengah layar.
+
+#### Meminta orientasi tertentu (kunci orientasi)
+
+Tidak semua aplikasi cocok di dua orientasi: game vertikal paling pas potret, papan piano atau game balap paling pas landscape. Aplikasi dan game (keduanya sama) boleh **meminta orientasi tertentu**. Aturan yang dijalankan firmware:
+
+- Saat aplikasi tampil, layar **diputar ke orientasi yang diminta**, dengan animasi putar yang sama seperti tombol rotate.
+- Perputaran ini **sementara**. Orientasi pilihan pengguna (yang dipilih lewat tombol rotate) tidak diubah dan tidak ditulis ke penyimpanan. Begitu aplikasi ditutup, disuspend, error, atau dihapus, layar kembali ke orientasi pilihan pengguna. Bila perangkat di-reboot, ia juga mulai di orientasi terakhir pilihan pengguna, bukan orientasi yang diminta aplikasi.
+- Selama aplikasi meminta orientasi, **tombol rotate hilang** dari bar navigasi dan dari keyboard virtual, sehingga pengguna tidak bisa memutar layar aplikasi itu.
+- Layar sistem yang dibuka dari aplikasi itu (keyboard virtual, dialog Suspend/Close) tetap di orientasi yang diminta selama aplikasinya masih tampil, supaya layar tidak berputar bolak-balik.
+- Setiap program dimulai **tanpa** permintaan (`"auto"`). Aplikasi yang disuspend lalu dilanjutkan otomatis diputar lagi ke orientasi yang diminta (permintaannya ikut tersimpan bersama state Lua).
+
+| Fungsi | Penggunaan |
+|---|---|
+| `screen.lock_orientation(mode)` | `mode` adalah `"portrait"`, `"landscape"`, atau `"auto"`. Mengembalikan `true` bila diterima, `false` bila perangkat tidak mendukungnya (mis. potret pada perangkat tanpa PSRAM; aplikasi tetap berjalan di orientasi yang berlaku). Nilai lain melempar error Lua. |
+| `screen.unlock_orientation()` | Sama dengan `lock_orientation("auto")`: kembali ke orientasi pilihan pengguna dan tombol rotate muncul lagi. |
+| `screen.is_orientation_locked()` | `true` bila aplikasi sedang meminta orientasi tertentu. |
+
+Fungsi ini pembungkus tipis di atas `vyn.request("display.orientation", { lock = mode })` (lihat tabel resource).
+
+**Waktu penerapan.** Permintaan diproses asinkron. Panggil di **kode level-atas** (di luar fungsi apa pun) supaya aplikasi langsung dibuka dalam orientasi yang benar: firmware menahan frame pertama (`draw()` belum dipanggil) sampai putaran selesai (paling lama sekitar 2,5 detik; bila putaran gagal, aplikasi tetap tampil di orientasi yang berlaku). Tepat setelah pemanggilan, `screen.width()` dan `screen.height()` **masih** memberi ukuran lama; ukuran baru sampai lewat `on_resize(width, height, orientation)` sebelum `draw()` berikutnya. Bila orientasi yang diminta sama dengan orientasi pengguna, tidak ada putaran dan tidak ada `on_resize`. Karena itu, ambil ukuran di `draw()` dan `on_resize()`, jangan di kode level-atas.
+
+Aplikasi boleh mengganti permintaannya kapan saja (mis. menu potret, permainan landscape); tiap perubahan memutar layar dengan animasi. Memanggil `lock_orientation` dengan nilai yang sama berulang kali aman dan tidak memutar ulang.
+
+```lua
+-- Game vertikal: selalu potret
+screen.lock_orientation("portrait")
+
+local px            -- posisi pemain; diisi saat draw() pertama (ukuran layar sudah potret)
+
+function on_resize(w, h, orientation)
+  px = w // 2       -- dipanggil sekali setelah layar selesai diputar
+end
+
+function draw()
+  local W, H = screen.width(), screen.height()
+  px = px or W // 2
+  screen.clear(screen.rgb(8, 10, 24))
+  screen.fill_circle(px, H - 20, 8, screen.rgb(80, 200, 255))
+end
+```
+
+```lua
+-- Menu potret, permainan landscape
+local playing = false
+screen.lock_orientation("portrait")
+
+function start_game()
+  playing = true
+  screen.lock_orientation("landscape")   -- layar berputar; on_resize memberi ukuran baru
+end
+
+function end_game()
+  playing = false
+  screen.lock_orientation("portrait")    -- atau screen.unlock_orientation() untuk mengembalikan pilihan pengguna
+end
+```
 
 #### Fungsi gambar
 
@@ -415,6 +478,9 @@ Yang dilakukan firmware (bukan aplikasi): bar judul 24 px di atas dan bar naviga
 | `screen.orientation()` | `"landscape"` atau `"portrait"`. |
 | `screen.is_portrait()` | `true` bila layar sedang potret. |
 | `screen.split(main, side, size [, size_potret [, gap]])` | Membagi layar menjadi dua area bernama yang berganti susunan menurut orientasi (lihat *Orientasi layar*). |
+| `screen.lock_orientation(mode)` | Meminta orientasi `"portrait"`, `"landscape"`, atau `"auto"` selama aplikasi tampil; layar diputar sementara dan tombol rotate hilang. Mengembalikan `true`/`false` (lihat *Meminta orientasi tertentu*). |
+| `screen.unlock_orientation()` | Melepas permintaan orientasi (sama dengan `lock_orientation("auto")`). |
+| `screen.is_orientation_locked()` | `true` bila aplikasi sedang meminta orientasi tertentu. |
 
 Argumen warna adalah bilangan bulat `0xRRGGBB` dan bukan posisi, jadi tidak menerima ekspresi. Radius `r` pada `round_rect` dan `circle` menerima ekspresi (persen dihitung dari sisi layar terpendek); ukuran huruf `ukuran` tetap bilangan bulat 1..4.
 
@@ -486,7 +552,7 @@ Di mode pointer, layar **tidak lagi berperan sebagai SW dan pad touch**: ketuk t
 
 - Bar judul (24 px teratas): mengetuk tombol x di kanan membuka dialog Suspend/Close.
 - Pad touch fisik, tombol SW fisik, dan encoder fisik tetap mengirim `on_touch`, `on_sw`, `on_swipe`, dan `on_encoder` seperti biasa.
-- Handle navigasi sistem, tombol *rotate* di kanan bar navigasi, dan keyboard virtual tetap menang atas aplikasi.
+- Handle navigasi sistem, tombol *rotate* di kanan bar navigasi (bila aplikasi tidak mengunci orientasi), dan keyboard virtual tetap menang atas aplikasi.
 
 Aplikasi yang tidak memakai `on_pointer` maupun `input.pointer()` berperilaku seperti sebelumnya (ketuk = SW, seret = encoder, usap = swipe).
 
