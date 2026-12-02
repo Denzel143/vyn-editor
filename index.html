@@ -73,6 +73,7 @@
     .sim-head h2 { margin:0; font-size:20px; flex:1; }
     #simState { font-size:12px; color:var(--sub); }
     #simClose, #simStop, #simReset, #simRotate, #simStoreApply { color:var(--text); background:#34363b; }
+    #simRotate:disabled { opacity:.45; cursor:not-allowed; }
     #simClose kbd { margin-left:6px; padding:1px 5px; font:11px ui-monospace, monospace; color:var(--sub); border:1px solid var(--line); border-radius:4px; }
     /* --w: lebar kolom kiri; mengecil mengikuti tinggi layar (rasio tetap) supaya pad, OLED, dan encoder selalu muat tanpa scroll */
     .sim-body { --w:max(240px, min(470px, calc((var(--vh) - 160px) / 1.16))); display:grid; grid-template-columns:var(--w) minmax(0,1fr); gap:20px; align-items:start; }
@@ -1154,7 +1155,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
                 round_rect: "ppppp|c", fill_round_rect: "ppppp|c", circle: "ppp|c", fill_circle: "ppp|c", triangle: "pppppp|c", fill_triangle: "pppppp|c",
                 gradient: "ppppcc|v", text: "pps|cn", text_width: "s|n",
                 align: "|ss", name: "s", mark: "spppp", rel: "p|s", box: "s",
-                orientation: "", is_portrait: "", split: "ssp|pn" },
+                orientation: "", is_portrait: "", split: "ssp|pn", lock_orientation: "s", unlock_orientation: "", is_orientation_locked: "" },
       input:  { touch: "n", sw: "", millis: "", pointer: "" },
       storage: { get: "s", set: "sv", remove: "s" },
       sound:  { buzzer: "nn" },
@@ -1167,7 +1168,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       app:    { id: null, name: null, keep_alive: "" }
     };
     // Device API v2: nama resource sama dengan skema src/vyn_api.cpp
-    const VYN_RES = set("device.info system.uptime system.time system.temperature power.battery motion.orientation motion.accel audio.level input.pad input.switch indicator.rgb audio.tone input.touch");
+    const VYN_RES = set("device.info system.uptime system.time system.temperature power.battery motion.orientation motion.accel audio.level input.pad input.switch indicator.rgb audio.tone input.touch display.orientation");
     const LIBS = {
       string: set("byte char find format gmatch gsub len lower match rep reverse sub upper pack packsize unpack"),
       table:  set("concat insert move pack remove sort unpack"),
@@ -2092,7 +2093,7 @@ storage = {
 -- ===== LAPISAN 2: broker Device API (skema IDENTIK dengan src/vyn_api.cpp) =====
 -- ===== LAPISAN 1: HAL simulator = fungsi host H.* (nilai dari slider/kontrol simulator); hanya broker yang memanggilnya =====
 local ipairs, pairs, error, tsort, huge = ipairs, pairs, error, table.sort, math.huge   -- salinan lokal: program tidak bisa merusak broker dengan menimpa global
-local VER, RES, floor = 2, {}, math.floor
+local VER, RES, floor = 3, {}, math.floor
 local spack, sunpack = string.pack, string.unpack
 local function f32(x) return (sunpack("<f", spack("<f", x))) end   -- nilai float firmware = float32
 -- field: {nama, tipe, min, max}; param: {nama, tipe, min, max, wajib}
@@ -2121,6 +2122,13 @@ def("indicator.rgb", {{"r","int",0,255},{"g","int",0,255},{"b","int",0,255},{"au
 def("input.touch", {}, {{"down","bool"},{"x","int",0,319},{"y","int",0,191}},
   function() return "ok", { down = H.ptr(1), x = H.ptr(2), y = H.ptr(3) } end)
 def("audio.tone", {{"freq","int",100,10000,true},{"ms","int",1,2000,true}}, {}, function(p) H.buzzer(p.freq, p.ms); return "ok", {} end)
+-- display.orientation: aplikasi meminta orientasi selama tampil (param lock opsional; tanpa param = hanya baca). Penerapan asinkron di host: putar SEMENTARA.
+def("display.orientation", {{"lock","str",nil,nil,false,"portrait|landscape|auto"}}, {{"orientation","str"},{"lock","str"},{"locked","bool"}},
+  function(p)
+    if p.lock ~= nil then H.olock(p.lock) end
+    local lk = H.olockget()
+    return "ok", { orientation = H.gori(), lock = lk, locked = lk ~= "auto" }
+  end)
 
 local function chk(specs, p)
   for k, v in pairs(p) do
@@ -2130,6 +2138,13 @@ local function chk(specs, p)
     local t = type(v)
     if s[2] == "bool" then
       if t ~= "boolean" then return k .. " must be a boolean" end
+    elseif s[2] == "str" then
+      if t ~= "string" then return k .. " must be a string" end
+      if s[6] then
+        local ok = false
+        for w in (s[6] .. "|"):gmatch("([^|]*)|") do if w == v then ok = true end end
+        if not ok then return k .. " must be one of " .. s[6] end
+      end
     elseif t ~= "number" or (s[2] == "int" and v ~= floor(v)) then
       return k .. (s[2] == "int" and " must be an integer" or " must be a number")
     elseif s[3] and (v < s[3] or v > s[4]) then
@@ -2171,6 +2186,8 @@ local function request(name, params)
     if v == nil then det = "provider missing field '" .. f[1] .. "'"
     elseif f[2] == "bool" then
       if type(v) ~= "boolean" then det = "field '" .. f[1] .. "' must be bool" end
+    elseif f[2] == "str" then
+      if type(v) ~= "string" then det = "field '" .. f[1] .. "' must be string" end
     elseif type(v) ~= "number" then det = "field '" .. f[1] .. "' must be finite"
     elseif not (f[2] == "int" and not f[3] and mtype(v) == "integer") then   -- int tanpa rentang tetap int32 persis (mis. uptime)
       v = f32(v)
@@ -2197,6 +2214,16 @@ input = { touch = function(p) local d = rd("input.pad", { pad = tonumber(p) }); 
   millis = function() local d = rd("system.uptime"); return d and d.ms or 0 end,
   pointer = function() local d = rd("input.touch"); if not d then return nil end return d.down, d.x, d.y end }
 sound = { buzzer = function(f, d) rd("audio.tone", { freq = tonumber(f), ms = tonumber(d) }) end }
+-- Pembungkus kunci orientasi (screen.lock_orientation / unlock_orientation / is_orientation_locked): salah nilai = runtime error Lua; false = tidak didukung
+screen.lock_orientation = function(mode)
+  if type(mode) == "number" then mode = tostring(mode) end
+  if type(mode) ~= "string" then error("bad argument #1 to 'lock_orientation' (string expected, got " .. (mode == nil and "no value" or type(mode)) .. ")", 2) end
+  local e = request("display.orientation", { lock = mode })
+  if e.error == "bad_param" then error(e.detail, 0) end
+  return e.ok
+end
+screen.unlock_orientation = function() rd("display.orientation", { lock = "auto" }) end
+screen.is_orientation_locked = function() local d = rd("display.orientation"); return d ~= nil and d.locked end
 imu = { angle = function() local d = rd("motion.orientation"); if not d then return nil end return d.pitch, d.yaw, d.roll end,
         accel = function() local d = rd("motion.accel"); if not d then return nil end return d.x, d.y, d.z end }
 device = { battery = function() local d = rd("power.battery"); return d and d.percent end,
@@ -2220,6 +2247,7 @@ function __gc() collect(); collect() end
     const SLW = 320, SLH = 240, TOP = 24, NAVH = 24, PCOMPAT_Y0 = 70;   // SLW x SLH = layar LANDSCAPE fisik/sistem (wallpaper, keyboard); PCOMPAT_Y0 = tepi atas konten kompatibilitas di layar potret
     // Geometri AKTIF (berubah menurut orientasi, seperti applyOrientation() di app_lua.cpp): landscape 320x240 (area aplikasi 320x192) / potret 240x320 (area aplikasi 240x272)
     let LW = SLW, LH = SLH, NAVT = LH - NAVH, AH = NAVT - TOP, portrait = false, rotBusy = false, luaPortrait = false;
+    let savedPortrait = false, lockOri = "auto", lockForced = false;   // savedPortrait = orientasi pilihan pengguna (vynSimOri / NVS lcdori); lockOri = permintaan aplikasi (display.orientation); lockForced = orientasi sekarang dipaksa aplikasi
     const rgbBuf = new Uint32Array(SLW * SLH), sysBuf = new Uint32Array(SLW * SLH);   // 240x320 = 320x240 piksel: satu buffer untuk dua orientasi; sysBuf = layar sistem landscape (keyboard) sebelum diskalakan ke potret
     const imgL = new ImageData(new Uint8ClampedArray(rgbBuf.buffer), SLW, SLH), imgP = new ImageData(new Uint8ClampedArray(rgbBuf.buffer), SLH, SLW);
     let img = imgL;
@@ -2512,7 +2540,7 @@ function __gc() collect(); collect() end
         gfill(x + 6, y + 10, 11, 2, ink);
         gline(x + 5, y + 11, x + 10, y + 6, ink); gline(x + 6, y + 11, x + 11, y + 6, ink); gline(x + 5, y + 11, x + 10, y + 16, ink); gline(x + 6, y + 11, x + 11, y + 16, ink);
       } else grrect(x + 7, y + 7, 8, 8, false, drag ? ink : fg);
-      {                           // TOMBOL ROTATE di kanan bar (lcdNavDraw): ikon ponsel (tegak = menuju potret, mendatar = menuju landscape) + panah putar
+      if (!lockActive()) {        // TOMBOL ROTATE di kanan bar (lcdNavDraw) -- hilang bila aplikasi mengunci orientasi (lcdRotHide): ikon ponsel (tegak = menuju potret, mendatar = menuju landscape) + panah putar
         const rx = LW - 30, ry = NAVT + 1, dn = ROT.down, ic = dn ? ink : fg;
         grrect(rx, ry, 22, 22, 6, true, dn ? acc : surf); grrect(rx, ry, 22, 22, 6, false, fg);
         if (!portrait) grrect(rx + 7, ry + 5, 9, 14, 2, false, ic); else grrect(rx + 4, ry + 7, 14, 9, 2, false, ic);
@@ -2971,7 +2999,7 @@ function __gc() collect(); collect() end
       if (!running || P.id !== null || rotBusy) return;
       const p = opos(e); P.id = e.pointerId; oled.setPointerCapture(e.pointerId); touchAct();
       P.sx = p.x; P.sy = p.y; P.anchor = p.y; P.t = performance.now(); P.moved = P.swiped = P.hold = false;
-      if (!kbOpen && rotZone(p)) { P.mode = "rot"; ROT.down = ROT.inside = true; return; }   // tombol rotate (hanya ada bila bar navigasi tampil, bukan saat keyboard)
+      if (!kbOpen && !lockActive() && rotZone(p)) { P.mode = "rot"; ROT.down = ROT.inside = true; return; }   // tombol rotate (hanya ada bila bar navigasi tampil, bukan saat keyboard)
       if (!kbOpen && navZone(p)) { P.mode = "nav"; NAV.drag = true; NAV.dx = NAV.dy = 0; return; }   // kotak navigasi menang atas semua kecuali keyboard
       if (kbOpen) { const k = kbPos(p); P.mode = "kb"; P.lx = k.x; P.ly = k.y; kbTouch(0, k.x, k.y); return; }   // keyboard: sentuhan mentah (lcdRawOnly)
       if (p.y >= NAVT) { P.mode = "bar"; return; }   // bar navigasi kosong: bukan area aplikasi, tidak diteruskan ke Lua
@@ -3189,6 +3217,14 @@ function __gc() collect(); collect() end
       gbox: (n, k) => { n = Sx(n, "screen.box", 1); const b = boxOf(n); if (!b) throw argErr("screen.box", 1, "unknown element"); return [b.x, b.y, b.w, b.h][k - 1]; },
       // screen.width()/height(): area aplikasi menurut orientasi aktif (320x192 landscape / 240x272 potret)
       gw: () => LW, gh: () => AH, gori: () => portrait ? "portrait" : "landscape", gport: () => portrait,
+      // display.orientation (broker -> HAL): hanya mencatat permintaan; lockTick() memutar SEMENTARA per frame (seperti appOrientTick di INO)
+      olock: m => {
+        if (!running || m === lockOri) return;
+        lockOri = m; syncRotUi();
+        say(m === "auto" ? "🔓 Aplikasi melepas kunci orientasi: tombol rotate muncul lagi."
+          : `🔒 Aplikasi meminta orientasi ${m === "portrait" ? "potret" : "landscape"}: layar diputar sementara, tombol rotate disembunyikan. Pilihan pengguna (${savedPortrait ? "potret" : "landscape"}) tidak berubah dan dipulihkan saat program berhenti.`);
+      },
+      olockget: () => lockOri,
       // screen.split(main_id, side_id, size [, size_portrait [, gap]]) -> is_portrait (screenSplit di app_lua.cpp):
       // landscape: panel samping di KANAN selebar size; potret: panel samping pindah ke BAWAH setinggi size_portrait (default = size). Tanpa menggambar.
       gsplit: (mainId, sideId, size, sizeP, gap) => {
@@ -3325,6 +3361,7 @@ function __gc() collect(); collect() end
       NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false;
       runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
       if (eng) { try { eng.global.close(); } catch (e) {} eng = null; }
+      lockOri = "auto"; syncRotUi(); lockTick();   // program tidak lagi tampil: kunci dilepas, orientasi pilihan pengguna dipulihkan
       ledAuto(); if (!quiet) setState("Berhenti");
     }
     function fail(e) {
@@ -3379,6 +3416,7 @@ function __gc() collect(); collect() end
       if (ts - lastF < 33) return;
       lastF = ts;
       if (kbOpen) { kbTick(); if (!kb) return; kbDraw(); blitKb(); return; }   // keyboard terbuka: layar program dijeda, tampilkan keyboard virtual
+      lockTick(); if (lockPending()) return;   // aplikasi mengunci orientasi: tahan frame (draw belum dipanggil) sampai putaran selesai, seperti appOrientPending di INO
       // appLuaSetOrientation(): bila orientasi berubah, on_resize(width, height, orientation) dipanggil SEKALI sebelum draw() berikutnya
       if (luaPortrait !== portrait) { luaPortrait = portrait; guard(() => call("on_resize", LW, AH, portrait ? "portrait" : "landscape")); if (!running) return; }
       appBegin();   // appFrameBegin() + appLuaDraw(): permukaan hitam + bar judul sistem, lalu draw()
@@ -3418,31 +3456,60 @@ function __gc() collect(); collect() end
     $("simReset").addEventListener("click", () => { editor.session.setValue(DEFAULT_CODE); });
     $("simStoreApply").addEventListener("click", storeLoad);
     // ---------- Orientasi: landscape <-> potret (lcdOrient di INO; tersimpan seperti prefs "lcdori") ----------
-    const setOri = p => {
+    const setOri = (p, persist = true) => {
       portrait = !!p; LW = portrait ? 240 : 320; LH = portrait ? 320 : 240; NAVT = LH - NAVH; AH = NAVT - TOP; gW = LW; gBuf = rgbBuf;
       oled.width = LW; oled.height = LH; img = portrait ? imgP : imgL;
       $("oledWrap").classList.toggle("port", portrait);
-      try { localStorage.setItem("vynSimOri", portrait ? "1" : "0"); } catch (e) {}
+      if (persist) { savedPortrait = portrait; try { localStorage.setItem("vynSimOri", portrait ? "1" : "0"); } catch (e) {} }   // putar sementara (permintaan aplikasi): pilihan tersimpan tidak disentuh
     };
     // Animasi putar (rotateService): tampilan diputar 90 derajat, lalu layout baru muncul dengan pemudaran singkat. Aplikasi menggambar ulang & menerima on_resize.
-    const rotate = () => {
-      if (rotBusy) return;
-      if (kbOpen || kbPend) { say("Putar layar tidak tersedia saat keyboard virtual terbuka.", true); return; }
+    // reason: "user" = tombol rotate (disimpan), "app" = permintaan aplikasi (sementara), "restore" = kembali ke pilihan pengguna (sementara)
+    const rotateTo = (to, reason) => {
+      if (rotBusy) return false;
+      if (kbOpen || kbPend) { if (reason === "user") say("Putar layar tidak tersedia saat keyboard virtual terbuka.", true); return false; }
       rotBusy = true; resetPointer();
-      const to = !portrait, reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
+      const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
       let done = false;
       const finish = () => {
         if (done) return; done = true;
-        setOri(to);
+        setOri(to, reason === "user");
         if (!running) idle();
         if (oled.animate && !reduce) oled.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
-        say(`⟳ Layar diputar: ${to ? "potret (area aplikasi 240×272)" : "landscape (area aplikasi 320×192)"}.`);
+        const nm = to ? "potret (area aplikasi 240×272)" : "landscape (area aplikasi 320×192)";
+        say(reason === "user" ? `⟳ Layar diputar: ${nm}.` : reason === "app" ? `⟳ Layar diputar sementara atas permintaan aplikasi: ${nm}.` : `↩ Orientasi dipulihkan ke pilihan pengguna: ${nm}.`);
         rotBusy = false;
+        syncRotUi(); lockTick();   // evaluasi ulang kebijakan (mis. permintaan baru masuk selagi memutar)
       };
-      if (!oled.animate || reduce) { finish(); return; }
+      if (!oled.animate || reduce) { finish(); return true; }
       const a = oled.animate([{ transform: "rotate(0deg)" }, { transform: `rotate(${to ? 90 : -90}deg)` }], { duration: 380, easing: "ease-in-out" });
       a.onfinish = finish; a.oncancel = finish; setTimeout(finish, 600);
+      return true;
     };
+    const rotate = () => {
+      if (lockActive()) { say("Putar layar dikunci: aplikasi meminta orientasi " + (lockOri === "portrait" ? "potret" : "landscape") + ".", true); return; }
+      rotateTo(!portrait, "user");
+    };
+    // KEBIJAKAN ORIENTASI (cermin appOrientWanted / appOrientTick / appOrientPending di INO). Permintaan aplikasi berlaku HANYA selama program berjalan;
+    // saat berhenti, orientasi pilihan pengguna (savedPortrait) dipulihkan. Pemutaran selalu sementara: vynSimOri tidak berubah karena aplikasi.
+    function lockActive() { return running && lockOri !== "auto"; }
+    function lockWant() { return lockActive() ? lockOri === "portrait" : null; }
+    function lockPending() { const w = lockWant(); return w !== null && w !== portrait; }
+    function syncRotUi() {
+      const b = $("simRotate"); if (!b) return;
+      const lk = lockActive();
+      b.disabled = lk;
+      b.title = lk ? `Orientasi dikunci aplikasi (${lockOri === "portrait" ? "potret" : "landscape"}): tombol rotate disembunyikan, sama seperti di perangkat` : "Putar layar landscape ⇄ potret (sama dengan tombol rotate di bar navigasi)";
+    }
+    function lockTick() {
+      if (rotBusy) return;
+      const w = lockWant();
+      const to = w !== null ? w : (lockForced ? savedPortrait : null);
+      if (to === null) return;
+      if (to === portrait) { if (w === null) lockForced = false; return; }
+      if (kbOpen || kbPend) return;                  // tidak bisa memutar saat keyboard virtual terbuka: dicoba lagi sesudah ditutup
+      if (w !== null) lockForced = true;
+      rotateTo(to, w !== null ? "app" : "restore");
+    }
     $("simRotate").addEventListener("click", rotate);
     try { if (localStorage.getItem("vynSimOri") === "1") setOri(true); } catch (e) {}
     blit();
