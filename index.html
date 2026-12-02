@@ -1164,12 +1164,12 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       rgb:    { set: "nnn", auto: "" },
       mic:    { level: "" },
       keyboard: { request: "s" },
-      stt:    { start: "", stop: "", cancel: "", poll: "" },
+      speech: { start: "", stop: "", cancel: "", state: "", poll: "", online: "", available: "", ascii: "s" },   // speech.start([opts][, callback]) dicek khusus di checkApiCall
       vyn:    { request: "s", has: "s", list: "", version: null },
       app:    { id: null, name: null, keep_alive: "" }
     };
-    // Device API v5: nama resource sama dengan skema src/vyn_api.cpp
-    const VYN_RES = set("device.info system.uptime system.time system.temperature power.battery motion.orientation motion.accel audio.level input.pad input.switch indicator.rgb audio.tone input.touch display.orientation");
+    // Device API v2: nama resource sama dengan skema src/vyn_api.cpp
+    const VYN_RES = set("speech.transcribe device.info system.uptime system.time system.temperature power.battery motion.orientation motion.accel audio.level input.pad input.switch indicator.rgb audio.tone input.touch display.orientation");
     const LIBS = {
       string: set("byte char find format gmatch gsub len lower match rep reverse sub upper pack packsize unpack"),
       table:  set("concat insert move pack remove sort unpack"),
@@ -1177,7 +1177,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       utf8:   set("char charpattern codepoint len offset codes")
     };
     const FORBIDDEN = set("load loadstring loadfile dofile require io os package coroutine debug collectgarbage print warn rawset setmetatable getmetatable");
-    const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard stt vyn app");
+    const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech vyn app");
     const CALLBACKS = { draw: [], on_touch: ["pad", "touched"], on_sw: ["pressed"], on_swipe: ["direction"], on_encoder: ["step"], on_text: ["text", "submitted"], on_pointer: ["state", "x", "y"], on_resize: ["width", "height", "orientation"] };
     const HINTS = { unpack: "gunakan table.unpack", loadstring: "", setfenv: "tidak ada di Lua 5.4", getfenv: "tidak ada di Lua 5.4", bit: "gunakan operator & | ~ << >>", bit32: "gunakan operator & | ~ << >>" };
 
@@ -1383,6 +1383,11 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
             else if (m.kind === "str" && !(m.value.trim() !== "" && isFinite(Number(m.value)))) add("error", m.line || t.line, m.col || t.col, `argumen ke-3 keyboard.request (max_len) harus angka, bukan string "${m.value.slice(0, 20)}"`);
             else if (m.kind === "num" && !(Number.isInteger(m.value) && m.value >= 1 && m.value <= 100)) add("error", m.line || t.line, m.col || t.col, "keyboard.request: max_len harus bilangan bulat 1–100 (di luar itu menghentikan aplikasi)");
           }
+          return;
+        }
+        if (name === "speech.start") {   // speech.start([{language=...}] [, callback]): tabel opsi dan/atau fungsi callback
+          if (args.length > 2) add("warning", t.line, t.col, "speech.start hanya memakai 2 argumen (opsi, callback); sisanya diabaikan");
+          args.forEach((a, i) => { if (a && (a.kind === "num" || a.kind === "str")) add("error", a.line || t.line, a.col || t.col, `argumen ke-${i + 1} speech.start harus tabel opsi atau fungsi callback`); });
           return;
         }
         if (name === "vyn.request") {   // vyn.request(resource [, params_table])
@@ -1845,18 +1850,17 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     return { analyze };
   })();
 
-  const APP_PROGRAM_MAX = 64 * 1024;
   function checkLua(code) {
     if (!code.trim()) return { ok: false, msg: "Program Lua kosong.", diags: [] };
     const bytes = new TextEncoder().encode(code).length;
-    if (bytes > APP_PROGRAM_MAX) return { ok: false, msg: `Ukuran ${bytes} B melebihi batas ${APP_PROGRAM_MAX} B (64 KiB).`, diags: [] };
+    if (bytes > 65536) return { ok: false, msg: `Ukuran ${bytes} B melebihi batas 65536 B (64 KiB).`, diags: [] };
     let diags;
     try { diags = LuaCheck.analyze(code).diags; }
     catch (e) { return { ok: false, msg: `Verifikator gagal memproses kode: ${e && e.message ? e.message : e}`, diags: [] }; }
     const first = diags.find(d => d.sev === "error");
     if (first) return { ok: false, msg: `Baris ${first.line}, kolom ${first.col}: ${first.msg}`, first, diags };
     const w = diags.length;
-    return { ok: true, msg: `Verifikasi Lua lulus (${bytes} B dari ${APP_PROGRAM_MAX} B)${w ? `, ${w} peringatan` : ""}.`, diags };
+    return { ok: true, msg: `Verifikasi Lua lulus (${bytes} B dari 65536 B)${w ? `, ${w} peringatan` : ""}.`, diags };
   }
 
   function checkThumb(raw) {
@@ -1889,7 +1893,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     const code = editor.getValue();
     const th = checkThumb($("thumbnail").value);
     const lua = checkLua(editor.getRaw());
-    if (lua.ok) { const total = new TextEncoder().encode(code).length; if (total > APP_PROGRAM_MAX) { lua.ok = false; lua.msg = `Ukuran ${total} B (termasuk ikon berwarna ±330 B) melebihi batas ${APP_PROGRAM_MAX} B (64 KiB).`; } }
+    if (lua.ok) { const total = new TextEncoder().encode(code).length; if (total > 65536) { lua.ok = false; lua.msg = `Ukuran ${total} B (termasuk ikon berwarna ±330 B) melebihi batas 65536 B.`; } }
     const checks = [
       { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: huruf, angka, _ atau -, maksimum 24 karakter." : "ID unik wajib diisi.", good: "ID valid." },
       { ok: ["app", "game"].includes(v.type), msg: "Tipe tidak valid.", good: "Tipe valid." },
@@ -2100,8 +2104,8 @@ local spack, sunpack = string.pack, string.unpack
 local function f32(x) return (sunpack("<f", spack("<f", x))) end   -- nilai float firmware = float32
 -- field: {nama, tipe, min, max}; param: {nama, tipe, min, max, wajib}
 local function def(name, params, fields, h) RES[name] = { p = params, f = fields, h = h } end
-def("device.info", {}, {{"api","int"},{"display_w","int"},{"display_h","int"},{"pads","int"},{"color","bool"},{"touch","bool"},{"net","bool"},{"stt","bool"}},
-  function() return "ok", { api = VER, display_w = 320, display_h = 192, pads = 4, color = true, touch = true, net = false, stt = H.sttavailable() } end)
+def("device.info", {}, {{"api","int"},{"display_w","int"},{"display_h","int"},{"pads","int"},{"color","bool"},{"touch","bool"},{"net","bool"},{"speech","bool"}},
+  function() return "ok", { api = VER, display_w = 320, display_h = 192, pads = 4, color = true, touch = true, net = false, speech = H.spavail() } end)
 def("system.uptime", {}, {{"ms","int"}}, function() return "ok", { ms = H.millis() } end)
 def("system.time", {}, {{"weekday","int",1,7},{"day","int",1,31},{"month","int",1,12},{"year","int",2000,2200},{"hour","int",0,23},{"minute","int",0,59},{"second","int",0,59}},
   function() local w = H.time(1); if w == nil then return "not_ready" end
@@ -2206,8 +2210,68 @@ local function request(name, params)
   return env
 end
 vyn = { version = VER, request = request,
-  has = function(n) return type(n) == "string" and RES[n] ~= nil end,
-  list = function() local t = {}; for k in pairs(RES) do t[#t + 1] = k end; tsort(t); return t end }
+  has = function(n) return type(n) == "string" and (RES[n] ~= nil or (n == "speech.transcribe" and H.spavail())) end,
+  list = function() local t = {}; for k in pairs(RES) do t[#t + 1] = k end; if H.spavail() then t[#t + 1] = "speech.transcribe" end; tsort(t); return t end }
+
+-- ===== SPEECH (speech.transcribe): suara -> teks. Sistem SELALU buffer dulu lalu kirim setelah rekaman berhenti; aplikasi tidak bisa memilih streaming. =====
+-- Simulator memakai Web Speech API browser sebagai mesin (di perangkat: Whisper Small Q5_1 offline di Native). Bentuk event & galat IDENTIK dengan app_lua.cpp.
+local SEP = "\\31"
+local function spsplit(s) local t = {}; for p in (s .. SEP):gmatch("(.-)" .. SEP) do t[#t + 1] = p end; return t end
+local function spenv(ev, ok) return { event = ev, ok = ok, resource = "speech.transcribe", ts = H.millis() } end
+local SPMSG = { memory_full = "Recording was stopped by the system because device memory is full. What was recorded so far is being transcribed.",
+  app_suspended = "Recording was stopped by the system because the app left the screen. What was recorded so far is being transcribed; the result arrives when the app is back.",
+  requested = "Recording stopped." }
+local function spevent()
+  local r = H.spnext(); if r == nil then return nil end
+  local f = spsplit(r); local ty = f[1]
+  if ty == "stopped" then local e = spenv("stopped", true); e.by = f[2]; e.reason = f[3]; e.message = SPMSG[f[3]]; e.duration_ms = tonumber(f[4]); return e
+  elseif ty == "progress" then local e = spenv("progress", true); e.stage = f[2]; return e
+  elseif f[2] == "1" then local e = spenv("result", true); e.data = { text = f[3], lang = f[4], duration_ms = tonumber(f[5]), elapsed_ms = tonumber(f[6]), truncated = false }; return e
+  else local e = spenv("result", false); e.error = f[3]; e.stage = f[4]; e.detail = f[5]; return e end
+end
+local spcb = nil
+speech = {
+  available = function() return H.spavail() end,
+  online = function() return H.spavail() end,
+  start = function(a, b)
+    local opts, cb
+    if type(a) == "table" then opts = a; if type(b) == "function" then cb = b elseif b ~= nil then error("speech.start: argument #2 must be a callback function", 2) end
+    elseif type(a) == "function" then cb = a
+    elseif a ~= nil then error("speech.start: expected an options table and/or a callback", 2) end
+    local lang = "auto"
+    if opts and opts.language ~= nil then
+      if type(opts.language) ~= "string" then error("speech.start: 'language' must be a string", 2) end
+      lang = opts.language
+    end
+    local r = H.spstart(lang)
+    if r ~= "" then local f = spsplit(r); local e = spenv("start", false); e.error = f[1]; e.stage = f[2]; e.detail = f[3]; return nil, e end
+    spcb = cb
+    return true
+  end,
+  stop = function() return H.spstop() end,
+  cancel = function() H.spcancel(); spcb = nil; return true end,
+  state = function()
+    local f = spsplit(H.spinfo()); local el, mx = tonumber(f[3]), tonumber(f[4])
+    return { state = f[1], stage = (f[2] ~= "" and f[2] or nil), elapsed_ms = el, max_ms = mx, remaining_ms = (mx > el) and (mx - el) or 0,
+             level = tonumber(f[5]), progress = tonumber(f[6]), pending = tonumber(f[7]) }
+  end,
+  poll = function() local e = spevent(); if e and e.event == "result" then spcb = nil end return e end,
+  ascii = function(s)
+    s = tostring(s)
+    s = s:gsub("\\226\\128[\\152\\153]", "'"):gsub("\\226\\128[\\156\\157]", '"'):gsub("\\226\\128[\\147\\148]", "-"):gsub("\\226\\128\\166", "...")
+    s = s:gsub("[\\192-\\255][\\128-\\191]*", ""):gsub("%c", " "):gsub(" +", " ")
+    return (s:gsub("^ ", ""):gsub(" $", ""))
+  end }
+-- dipanggil simulator tiap frame sebelum draw() (seperti appLuaNetPump): event ke callback bila aplikasi memberi callback
+function __sppump()
+  if not spcb then return end
+  for _ = 1, 6 do
+    local e = spevent(); if not e then break end
+    local cb = spcb; if e.event == "result" then spcb = nil end
+    cb(e)
+    if not spcb then break end
+  end
+end
 
 -- Pembungkus kompatibilitas (hanya lewat request): data atau nil bila belum siap; parameter salah = error Lua (level 0 = tanpa awalan posisi, seperti luaL_error di fungsi C)
 local function rd(name, params) local e = request(name, params); if e.error == "bad_param" then error(e.detail, 0) end; return e.data end
@@ -2235,16 +2299,6 @@ rgb = { set = function(r, g, b) rd("indicator.rgb", { r = tonumber(r), g = tonum
   auto = function() rd("indicator.rgb", { auto = true }) end }
 mic = { level = function() local d = rd("audio.level"); return d and d.level end }
 keyboard = { request = H.kbreq }
-stt = {
-  start = function() return H.sttstart() end,
-  stop = function() return H.sttstop() end,
-  cancel = function() return H.sttcancel() end,
-  poll = function()
-    return { recording = H.sttstate("recording"), processing = H.sttstate("processing"),
-      done = H.sttstate("done"), ok = H.sttstate("ok"), stop_reason = H.sttstate("stop_reason"),
-      transcript = H.sttstate("transcript"), error = H.sttstate("error") }
-  end
-}
 app = { id = H.appid, name = H.appname, keep_alive = H.keep }
 -- dibuang firmware (removeGlobal): dofile loadfile load collectgarbage print warn rawset setmetatable getmetatable
 for _, n in ipairs({"load","loadstring","loadfile","dofile","require","io","os","package","coroutine","debug","collectgarbage","print","warn","rawset","setmetatable","getmetatable"}) do _G[n] = nil end
@@ -2584,12 +2638,77 @@ function __gc() collect(); collect() end
     const idle = () => { if (portrait) compat(BG, rgbBuf); else rgbBuf.set(BG); blit(); };   // layar diam (belum jalan): wallpaper tema
     const blitKb = () => { if (portrait) compat(sysBuf, rgbBuf); gBuf = rgbBuf; gW = LW; blit(); };   // keyboard = layar sistem: di potret tampil mode kompatibilitas 75%
 
+    // ---------- Simulator speech.* (lihat panduan: SPEECH) ----------
+    // Alur sama dengan perangkat: start -> merekam (hasil dikumpulkan di buffer, aplikasi tidak melihat apa pun) -> stop (aplikasi) ATAU batas buffer habis (sistem,
+    // "memory_full") -> event "stopped" -> progress sending / loading (model baru dimuat bila hitung mundur 5 menit sudah habis) / transcribing -> result.
+    const SPX = (() => {
+      const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
+      const SEPC = "\x1f", IDLE_UNLOAD = 5 * 60 * 1000;
+      let st = "idle", stage = "", rec = null, text = "", t0 = 0, stopAt = 0, durMs = 0, q = [], tick = 0, timers = [], err = "", endOk = false, pipeOk = false, gen = 0, loadedUntil = 0, lastLang = "";
+      const push = (...f) => { const m = f.join(SEPC); if (f[0] === "progress" && q.length && q[q.length - 1].startsWith("progress")) q[q.length - 1] = m; else q.push(m); };
+      const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); };
+      const reset = () => { gen++; clearInterval(tick); timers.forEach(clearTimeout); timers = []; if (rec) { rec.onend = rec.onresult = rec.onerror = null; try { rec.abort(); } catch (e) {} rec = null; } st = "idle"; stage = ""; text = ""; err = ""; endOk = pipeOk = false; };
+      const elapsed = () => st === "recording" ? performance.now() - t0 : 0;
+      const maxMs = () => Math.round(val("spmax") * 1000);
+      function deliver() {
+        if (!(endOk && pipeOk) || st !== "processing") return;
+        const proc = Math.round(performance.now() - stopAt);
+        if (err && !text) push("result", "0", "", err === "not-allowed" || err === "service-not-allowed" || err === "audio-capture" ? "mic_denied" : (err === "no-speech" ? "no_speech" : "recognition_failed"), err === "no-speech" ? "phone" : "device", err === "no-speech" ? "No speech detected" : "Browser speech recognition error: " + err);
+        else if (!text) push("result", "0", "", "no_speech", "phone", "No speech detected");
+        else push("result", "1", text.slice(0, 16000), (lastLang || "").slice(0, 2), String(durMs), String(proc));
+        loadedUntil = performance.now() + IDLE_UNLOAD;   // hitung mundur pembuangan model dimulai ulang setelah dipakai
+        say(`🎤 speech: hasil "${text.slice(0, 40)}${text.length > 40 ? "…" : ""}"`);
+        st = "idle"; stage = ""; text = ""; err = "";
+      }
+      function finish(by, reason) {
+        if (st !== "recording") return false;
+        clearInterval(tick);
+        stopAt = performance.now(); durMs = Math.round(stopAt - t0); st = "processing"; stage = "sending"; endOk = pipeOk = false;
+        push("stopped", by, reason, String(durMs));
+        say(`🎤 speech: rekaman berhenti oleh ${by === "system" ? "SISTEM (" + reason + ")" : "aplikasi"}, ${(durMs / 1000).toFixed(1)} dtk.`);
+        const g = gen;
+        try { rec.stop(); } catch (e) { endOk = true; }
+        push("progress", "sending");
+        later(() => {
+          if (g !== gen) return;
+          const loaded = performance.now() < loadedUntil;
+          const go = () => { if (g !== gen) return; stage = "transcribing"; push("progress", "transcribing"); later(() => { pipeOk = true; deliver(); }, 250); };
+          if (loaded) go(); else { stage = "loading"; push("progress", "loading"); loadedUntil = performance.now() + IDLE_UNLOAD; later(go, 1200); }
+        }, 350);
+        later(() => { if (g === gen && st === "processing" && !endOk) { endOk = true; deliver(); } }, 8000);   // pengaman: browser tidak memanggil onend
+        return true;
+      }
+      return {
+        start(lang) {
+          const E = (c, s, m) => [c, s, m].join(SEPC);
+          if (!/^(auto|[a-z]{2,3})$/.test(lang)) return E("bad_request", "app", 'language must be "auto" or a 2-3 letter code such as "id" or "en"');
+          if (!SR()) return E("unsupported", "device", "This browser has no Web Speech API (use Chrome or Edge)");
+          if (st !== "idle") return E("busy", "device", "A recording is already in progress");
+          q = []; text = ""; err = ""; lastLang = lang === "auto" ? (navigator.language || "en").slice(0, 2) : lang;
+          const r = new (SR())(); rec = r;
+          r.continuous = true; r.interimResults = false; r.lang = lang === "auto" ? (navigator.language || "en-US") : lang;
+          r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) text += (text ? " " : "") + e.results[i][0].transcript.trim(); };
+          r.onerror = e => { err = e.error || "error"; if (st === "recording" && (err === "not-allowed" || err === "service-not-allowed" || err === "audio-capture")) { endOk = true; finish("system", "memory_full"); } };
+          r.onend = () => { if (st === "recording") { try { r.start(); } catch (e) {} } else if (st === "processing") { endOk = true; deliver(); } };   // Chrome menutup sesi saat hening: sambung lagi selama masih merekam
+          try { r.start(); } catch (e) { rec = null; return E("busy", "device", "The microphone could not be started"); }
+          st = "recording"; stage = ""; t0 = performance.now(); gen++;
+          tick = setInterval(() => { if (st === "recording" && performance.now() - t0 >= maxMs()) finish("system", "memory_full"); }, 200);   // buffer penuh: SISTEM yang berhenti
+          say(`🎤 speech.start(language="${lang}"): merekam ke buffer (batas ${Math.round(maxMs() / 1000)} dtk).`);
+          return "";
+        },
+        stop: (by, reason) => finish(by, reason),
+        cancel() { reset(); q = []; },
+        info() { return [st, stage, Math.round(elapsed()), st === "recording" ? maxMs() : 0, st === "recording" ? Math.round(val("mic")) : 0, st === "processing" && stage === "sending" ? 50 : 0, q.length].join(SEPC); },
+        next() { return q.length ? q.shift() : undefined; }
+      };
+    })();
     // ---------- Data dummy sensor ----------
     // [kunci, label, min, maks, langkah, awal, goyangan-otomatis]
     const SENS = [
       ["angX", "pitch X (°)", -90, 90, 1, 0, 25], ["angY", "yaw Y (°)", -180, 180, 1, 0, 20], ["angZ", "roll Z (°)", -180, 180, 1, 0, 15],
       ["shake", "guncangan (g)", 0, 3, .01, 0, 0],
-      ["bat", "baterai (%)", 0, 100, 1, 76, 0], ["temp", "suhu chip (°C)", 20, 90, .1, 42.5, .8], ["mic", "mic level", 0, 100, 1, 12, 15]
+      ["bat", "baterai (%)", 0, 100, 1, 76, 0], ["temp", "suhu chip (°C)", 20, 90, .1, 42.5, .8], ["mic", "mic level", 0, 100, 1, 12, 15],
+      ["spmax", "batas rekam STT (dtk) = PSRAM", 3, 600, 1, 120, 0]
     ];
     const S = {}, wob = {}, rng = {};
     const sensBox = $("simSensors");
@@ -3148,70 +3267,6 @@ function __gc() collect(); collect() end
       const n = NI(v, fn, i); if (n < 0 || n > 0xFFFFFF) throw argErr(fn, i, "color must be 0..0xFFFFFF (use screen.rgb)"); return c565(n);
     };
     const SZ = (v, fn, i) => (v === undefined || v === null) ? 1 : Q(NI(v, fn, i), 1, 4);
-    let browserRecognition = null;
-    let browserStt = { recording: false, processing: false, done: false, ok: false, stop_reason: "", transcript: "", error: "" };
-    const browserSttAvailable = () => !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-    const browserSttStart = () => {
-      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!Recognition) { browserStt.error = "SpeechRecognition API tidak tersedia di browser ini"; browserStt.done = true; return false; }
-      if (browserStt.recording || browserStt.processing) return false;
-      browserStt = { recording: false, processing: false, done: false, ok: false, stop_reason: "", transcript: "", error: "" };
-      const recognition = new Recognition();
-      browserRecognition = recognition;
-      recognition.continuous = true;
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
-      recognition.lang = navigator.language || "id-ID";
-      recognition.onresult = event => {
-        if (recognition !== browserRecognition) return;
-        for (let i = event.resultIndex; i < event.results.length; i++)
-          if (event.results[i].isFinal) browserStt.transcript += event.results[i][0].transcript;
-      };
-      recognition.onerror = event => {
-        if (recognition !== browserRecognition) return;
-        browserRecognition = null;
-        browserStt.recording = browserStt.processing = false;
-        browserStt.done = true;
-        browserStt.error = "SpeechRecognition: " + event.error;
-      };
-      recognition.onend = () => {
-        if (recognition !== browserRecognition) return;
-        browserRecognition = null;
-        if (browserStt.recording) browserStt.stop_reason = "system";
-        browserStt.recording = browserStt.processing = false;
-        browserStt.done = true;
-        browserStt.transcript = browserStt.transcript.trim();
-        browserStt.ok = !!browserStt.transcript;
-        if (!browserStt.ok && !browserStt.error) browserStt.error = "No speech detected";
-      };
-      try {
-        recognition.start();
-        browserStt.recording = true;
-        return true;
-      } catch (error) {
-        browserRecognition = null;
-        browserStt.done = true;
-        browserStt.error = String(error.message || error);
-        return false;
-      }
-    };
-    const browserSttStop = () => {
-      if (!browserRecognition || !browserStt.recording) return false;
-      browserStt.recording = false;
-      browserStt.processing = true;
-      browserStt.stop_reason = "requested";
-      browserRecognition.stop();
-      return true;
-    };
-    const browserSttCancel = () => {
-      if (browserRecognition) browserRecognition.abort();
-      browserRecognition = null;
-      browserStt.recording = browserStt.processing = false;
-      browserStt.done = true;
-      browserStt.ok = false;
-      browserStt.error = "cancelled";
-      return true;
-    };
     const host = () => ({
       appid: $("id").value.trim(), appname: $("name").value.trim(),
       // DISPLAY v2: argumen koordinat dijepit ke ±2000 (seperti coord() di app_lua.cpp); warna opsional = warna pena
@@ -3359,11 +3414,13 @@ function __gc() collect(); collect() end
         kbOpen = true; say(`⌨ keyboard.request("${kb.prompt}", max ${mx}) — keyboard virtual terbuka.`);
         return true;
       },
-      sttavailable: browserSttAvailable,
-      sttstart: browserSttStart,
-      sttstop: browserSttStop,
-      sttcancel: browserSttCancel,
-      sttstate: key => browserStt[key],
+      // ---- speech.transcribe (HAL simulator): Web Speech API browser. Rekaman di-BUFFER (hasil final dikumpulkan, tidak pernah sampai ke aplikasi sebelum stop). ----
+      spavail: () => !!(window.SpeechRecognition || window.webkitSpeechRecognition),
+      spstart: lang => SPX.start(String(lang)),
+      spstop: () => SPX.stop("app", "requested"),
+      spcancel: () => SPX.cancel(),
+      spinfo: () => SPX.info(),
+      spnext: () => SPX.next(),
       keep: () => { keeps++; touchAct(); },
       log: m => say("print: " + m)
     });
@@ -3440,8 +3497,7 @@ function __gc() collect(); collect() end
       return m; };
     function stop(quiet) {
       NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false;
-      browserSttCancel();
-      runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
+      SPX.cancel(); runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
       if (eng) { try { eng.global.close(); } catch (e) {} eng = null; }
       lockOri = "auto"; syncRotUi(); lockTick();   // program tidak lagi tampil: kunci dilepas, orientasi pilihan pengguna dipulihkan
       ledAuto(); if (!quiet) setState("Berhenti");
@@ -3501,6 +3557,8 @@ function __gc() collect(); collect() end
       lockTick(); if (lockPending()) return;   // aplikasi mengunci orientasi: tahan frame (draw belum dipanggil) sampai putaran selesai, seperti appOrientPending di INO
       // appLuaSetOrientation(): bila orientasi berubah, on_resize(width, height, orientation) dipanggil SEKALI sebelum draw() berikutnya
       if (luaPortrait !== portrait) { luaPortrait = portrait; guard(() => call("on_resize", LW, AH, portrait ? "portrait" : "landscape")); if (!running) return; }
+      try { call("__sppump"); } catch (e) { fail(e); return; }   // event speech.* -> callback aplikasi (seperti appLuaNetPump di firmware)
+      if (!running) return;
       appBegin();   // appFrameBegin() + appLuaDraw(): permukaan hitam + bar judul sistem, lalu draw()
       if ($("simDev").checked && ts - lastAct > 120000) { say("Tidak ada interaksi 120 dtk: program ditutup (panggil app.keep_alive() agar tetap berjalan)."); stop(); return; }
       const t1 = performance.now();
