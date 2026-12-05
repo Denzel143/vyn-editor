@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
@@ -73,7 +73,7 @@
     .sim-head h2 { margin:0; font-size:20px; flex:1; }
     #simState { font-size:12px; color:var(--sub); }
     #simClose, #simStop, #simReset, #simRotate, #simStoreApply { color:var(--text); background:#34363b; }
-    #simRun[hidden], #simStop[hidden] { display:none !important; }   /* Jalankan/Henti satu slot (toggle) */
+    #simRun[hidden], #simStop[hidden] { display:none !important; }   /* Run/Henti satu slot (toggle) */
     #simRotate:disabled { opacity:.45; cursor:not-allowed; }
     #simClose kbd { margin-left:6px; padding:1px 5px; font:11px ui-monospace, monospace; color:var(--sub); border:1px solid var(--line); border-radius:4px; }
     /* --w: lebar kolom kiri; mengecil mengikuti tinggi layar (rasio tetap) supaya pad, OLED, dan encoder selalu muat tanpa scroll */
@@ -164,7 +164,7 @@
     .agl { flex:none; min-width:132px; color:var(--text); }
     .agv { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font:11px ui-monospace, monospace; }
     @keyframes agspin { to { transform:rotate(360deg); } }
-    /* ===== Editor visual watch face ===== */
+    /* ===== Visual editor watch face ===== */
     #vSec h3 { margin:14px 0 6px; font-size:14px; }
     #vPal { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
     .vp { margin:0; padding:6px; width:104px; font-size:11px; line-height:1.25; background:#17181b; color:var(--text); border:1px solid var(--line); cursor:grab; display:inline-flex; flex-direction:column; gap:5px; align-items:center; text-align:center; }
@@ -663,6 +663,29 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     #simOverlay #knob { width:min(180px, calc(var(--w) * .38)); }
     #simOverlay .sim-right { max-height:var(--rh, calc(var(--vh) - 130px)); }   /* kolom kanan menyesuaikan tinggi yang sama (scroll di dalam) */
     @media(max-width:860px) { #simOverlay .sim-right { max-height:none; } }
+
+    /* ===== Floating Lua guide window ===== */
+    #gdOpen { margin:0 0 0 8px; padding:10px 16px; font-size:14px; }
+    #gdWin { position:fixed; z-index:60; display:none; flex-direction:column; min-width:260px; min-height:140px; background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 12px 40px #000a; overflow:hidden; }
+    #gdWin.show { display:flex; }
+    #gdBar { display:flex; align-items:center; gap:6px; padding:6px 8px 6px 12px; background:#17181b; cursor:grab; user-select:none; touch-action:none; flex:none; }
+    #gdBar.drag { cursor:grabbing; }
+    #gdBar b { flex:1; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #gdWin .gb { margin:0; padding:4px 10px; font-size:13px; line-height:1.2; color:var(--text); background:#34363b; }
+    #gdBody { flex:1; min-height:0; overflow:auto; padding:12px 16px 20px; font-size:13px; line-height:1.65; overscroll-behavior:contain; }
+    #gdBody h1,#gdBody h2,#gdBody h3,#gdBody h4 { margin:18px 0 8px; line-height:1.3; } #gdBody h1 { font-size:20px; } #gdBody h2 { font-size:17px; } #gdBody h3 { font-size:15px; } #gdBody h4 { font-size:13px; }
+    #gdBody p { margin:0 0 10px; color:var(--text); } #gdBody ul, #gdBody ol { margin:0 0 10px; padding-left:22px; }
+    #gdBody code { padding:1px 5px; font:12px ui-monospace, monospace; background:#17181b; border-radius:4px; color:var(--accent); }
+    #gdBody pre { margin:0 0 12px; padding:10px 12px; overflow:auto; background:#0d1215; border:1px solid var(--line); border-radius:8px; }
+    #gdBody pre code { padding:0; background:none; color:var(--text); white-space:pre; }
+    #gdBody table { border-collapse:collapse; margin:0 0 12px; display:block; overflow:auto; } #gdBody th, #gdBody td { padding:5px 9px; border:1px solid var(--line); text-align:left; vertical-align:top; } #gdBody th { background:#17181b; }
+    #gdBody blockquote { margin:0 0 10px; padding:2px 12px; border-left:3px solid var(--accent); color:var(--sub); } #gdBody hr { border:0; border-top:1px solid var(--line); margin:16px 0; } #gdBody a { color:var(--accent); }
+    #gdWin.min { min-height:0; min-width:0; } #gdWin.min #gdBody, #gdWin.min .gr { display:none; }
+    .gr { position:absolute; z-index:2; touch-action:none; }
+    .gr[data-d="n"] { top:0; left:10px; right:10px; height:6px; cursor:ns-resize; } .gr[data-d="s"] { bottom:0; left:10px; right:10px; height:6px; cursor:ns-resize; }
+    .gr[data-d="w"] { left:0; top:10px; bottom:10px; width:6px; cursor:ew-resize; } .gr[data-d="e"] { right:0; top:10px; bottom:10px; width:6px; cursor:ew-resize; }
+    .gr[data-d="nw"] { left:0; top:0; width:12px; height:12px; cursor:nwse-resize; } .gr[data-d="se"] { right:0; bottom:0; width:12px; height:12px; cursor:nwse-resize; }
+    .gr[data-d="ne"] { right:0; top:0; width:12px; height:12px; cursor:nesw-resize; } .gr[data-d="sw"] { left:0; bottom:0; width:12px; height:12px; cursor:nesw-resize; }
 </style>
 </head>
 <body>
@@ -670,125 +693,126 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
   <h1>VynWatch Creator</h1>
   <div id="draftInfo" role="status" aria-live="polite"></div>
   <div class="mtabs" role="tablist">
-    <div class="mtab active" data-main="app" role="tab">Editor Aplikasi/Game</div>
-    <div class="mtab" data-main="face" role="tab">Editor Watch Face</div>
+    <div class="mtab active" data-main="app" role="tab">App/Game Editor</div>
+    <div class="mtab" data-main="face" role="tab">Watch Face Editor</div>
     <button type="button" id="agOpen">AI Agent</button>
-  <button type="button" id="authOut" class="btn-ghost" hidden>Keluar</button>
+  <button type="button" id="gdOpen" class="btn-ghost" aria-controls="gdWin" aria-expanded="false">Show Guide</button>
+  <button type="button" id="authOut" class="btn-ghost" hidden>Sign out</button>
   </div>
   <div id="panelApp">
   <section>
-    <h2>Identitas paket</h2>
+    <h2>Package identity</h2>
     <form id="form" novalidate>
       <div class="grid">
-        <div><label for="id">ID unik</label><input id="id" maxlength="24" placeholder="game_snake_01"></div>
-        <div><label for="type">Tipe</label><select id="type"><option value="game">Game</option><option value="app">App</option></select></div>
+        <div><label for="id">Unique ID</label><input id="id" maxlength="24" placeholder="game_snake_01"></div>
+        <div><label for="type">Type</label><select id="type"><option value="game">Game</option><option value="app">App</option></select></div>
       </div>
       <div class="grid">
-        <div><label for="name">Nama</label><input id="name" maxlength="32"></div>
-        <div><label for="version">Versi</label><input id="version" maxlength="12" value="1.0.0"></div>
+        <div><label for="name">Name</label><input id="name" maxlength="32"></div>
+        <div><label for="version">Version</label><input id="version" maxlength="12" value="1.0.0"></div>
       </div>
-      <label for="description">Deskripsi singkat</label>
+      <label for="description">Short description</label>
       <input id="description" maxlength="120">
-      <label for="packageFile">Impor ZIP</label>
+      <label for="packageFile">Import ZIP</label>
       <input id="packageFile" type="file" accept=".zip,application/zip">
-      <label for="thumbnail">Thumbnail 16×16 (hex, siluet 1-bit; warna ikut tersimpan lewat kuas di bawah)</label>
+      <label for="thumbnail">Thumbnail 16×16 (hex, 1-bit silhouette; color is saved via the brush below)</label>
       <textarea id="thumbnail" placeholder="00003C7E…"></textarea>
       <canvas id="thumbPreview" width="16" height="16"></canvas>
-    <details id="tpWrap"><summary>Gambar ikon berwarna dengan kuas piksel</summary>
+    <details id="tpWrap"><summary>Draw a color icon with the pixel brush</summary>
       <div class="tp">
-        <canvas id="tpCv" width="16" height="16" aria-label="Kanvas thumbnail 16×16"></canvas>
+        <canvas id="tpCv" width="16" height="16" aria-label="16×16 thumbnail canvas"></canvas>
         <div class="tp-tools">
-          <button type="button" class="vbtn" id="tpUndo">↶ Urungkan</button>
-          <button type="button" class="vbtn" id="tpClr">Kosongkan</button>
-          <button type="button" class="vbtn" id="tpFill" aria-pressed="false">Ember: mati</button>
-          <button type="button" class="vbtn" id="tpFlip">Cerminkan</button>
-          <button type="button" class="vbtn" id="tpImgBtn">Dari gambar…</button>
+          <button type="button" class="vbtn" id="tpUndo">↶ Undo</button>
+          <button type="button" class="vbtn" id="tpClr">Clear</button>
+          <button type="button" class="vbtn" id="tpFill" aria-pressed="false">Bucket: off</button>
+          <button type="button" class="vbtn" id="tpFlip">Mirror</button>
+          <button type="button" class="vbtn" id="tpImgBtn">From image…</button>
           <input type="file" id="tpImg" accept="image/*" hidden>
         </div>
-        <div class="tp-pal" id="tpPal" role="radiogroup" aria-label="Palet 16 warna"></div>
+        <div class="tp-pal" id="tpPal" role="radiogroup" aria-label="16-color palette"></div>
         <small class="hint">Pilih warna di palet (kotak pertama = transparan/penghapus; klik dua kali kotak lain untuk mengganti warnanya), lalu klik atau seret di kanvas. Klik piksel yang sudah berwarna sama untuk menghapusnya. Ikon berwarna disimpan sebagai baris <code>--@icon …</code> di awal kode (tidak tampil di editor); kolom hex di atas otomatis berisi siluetnya sebagai cadangan 1-bit.</small>
       </div>
     </details>
       
-      <label>Program Lua</label>
+      <label>Lua program</label>
       <div id="codeEditor"></div>
       
       <ul id="checks"></ul>
       <div class="grid">
-        <button id="upload" type="submit" disabled>Unggah ke Firebase RTDB</button>
-        <button id="clearApp" type="button" class="btn-ghost btn-clear">Bersihkan area kerja</button>
+        <button id="upload" type="submit" disabled>Upload to Firebase RTDB</button>
+        <button id="clearApp" type="button" class="btn-ghost btn-clear">Clear workspace</button>
       </div>
-      <button id="aZip" type="button" class="btn-ghost" disabled>Unduh paket ZIP</button>
+      <button id="aZip" type="button" class="btn-ghost" disabled>Download ZIP package</button>
     <div id="status" role="status" aria-live="polite"></div>
     </form>
   </section>
 
   <section id="simEntry">
     <h2>Simulator VynWatch</h2>
-    <button type="button" id="simOpen">Buka simulator</button>
+    <button type="button" id="simOpen">Open simulator</button>
   </section>
   </div>
 
   <div id="panelFace" hidden>
     <section>
       <form id="fForm" novalidate>
-        <h2>Identitas</h2>
+        <h2>Identity</h2>
         <div class="grid">
-          <div><label for="fId">ID unik</label><input id="fId" maxlength="24" placeholder="face_minimal_01"></div>
-          <div><label for="fTag">Kategori</label><select id="fTag"></select></div>
+          <div><label for="fId">Unique ID</label><input id="fId" maxlength="24" placeholder="face_minimal_01"></div>
+          <div><label for="fTag">Category</label><select id="fTag"></select></div>
         </div>
         <div class="grid">
-          <div><label for="fName">Nama</label><input id="fName" maxlength="32"></div>
-          <div><label for="fVersion">Versi</label><input id="fVersion" maxlength="12" value="1.0.0"></div>
+          <div><label for="fName">Name</label><input id="fName" maxlength="32"></div>
+          <div><label for="fVersion">Version</label><input id="fVersion" maxlength="12" value="1.0.0"></div>
         </div>
-        <label for="fDesc">Deskripsi singkat</label>
+        <label for="fDesc">Short description</label>
         <input id="fDesc" maxlength="120">
         <div id="editorCard">
         <div class="stabs" role="tablist">
-          <div class="stab active" data-sub="text" role="tab">Editor teks</div>
-          <div class="stab" data-sub="visual" role="tab">Editor visual</div>
+          <div class="stab active" data-sub="text" role="tab">Text editor</div>
+          <div class="stab" data-sub="visual" role="tab">Visual editor</div>
         </div>
         <div id="tabText">
             <div class="grid">
-              <div><label for="fPackage">Impor ZIP</label><input id="fPackage" type="file" accept=".zip,application/zip"></div>
-              <div><label for="fExample">Contoh</label><select id="fExample"><option value="">Pilih contoh</option></select></div>
+              <div><label for="fPackage">Import ZIP</label><input id="fPackage" type="file" accept=".zip,application/zip"></div>
+              <div><label for="fExample">Example</label><select id="fExample"><option value="">Choose an example</option></select></div>
             </div>
             <label>DSL watch face</label>
             <div id="fEditor"></div>
         </div>
         <div id="vSec" data-ptab="pal" hidden>
-          <div class="vfhead"><h3>Editor visual</h3><button type="button" class="vbtn" id="vfClose">Tutup</button></div>
+          <div class="vfhead"><h3>Visual editor</h3><button type="button" class="vbtn" id="vfClose">Close</button></div>
           <div id="vPal"></div>
           <canvas id="vCv" tabindex="0" aria-label="Kanvas editor visual OLED 128×64"></canvas>
           <div class="fctl vtool">
-            <button type="button" class="vbtn" id="vUndo">↶ Urungkan</button><button type="button" class="vbtn" id="vRedo">↷ Ulangi</button>
-            <button type="button" class="vbtn" id="vDup">Gandakan</button><button type="button" class="vbtn" id="vDel">Hapus</button>
-            <button type="button" class="vbtn" id="vUp">▲ Ke atas</button><button type="button" class="vbtn" id="vDn">▼ Ke bawah</button>
-            <button type="button" class="vbtn" id="vClr">Kosongkan</button>
+            <button type="button" class="vbtn" id="vUndo">↶ Undo</button><button type="button" class="vbtn" id="vRedo">↷ Redo</button>
+            <button type="button" class="vbtn" id="vDup">Duplicate</button><button type="button" class="vbtn" id="vDel">Delete</button>
+            <button type="button" class="vbtn" id="vUp">▲ Move up</button><button type="button" class="vbtn" id="vDn">▼ Move down</button>
+            <button type="button" class="vbtn" id="vClr">Clear</button>
           </div>
           <div class="fctl vopts">
-            <label><input type="checkbox" id="vFrz" checked> Bekukan jam<span class="vx"> 10:10:30</span></label>
+            <label><input type="checkbox" id="vFrz" checked> Freeze clock<span class="vx"> 10:10:30</span></label>
             <label><input type="checkbox" id="vGrid"> Grid<span class="vx"> 8 px</span></label>
-            <label><input type="checkbox" id="vGuide" checked> Panduan<span class="vx"> tengah</span></label>
-            <label><input type="checkbox" id="vDot" checked> Gaya piksel<span class="vx"> OLED</span></label>
+            <label><input type="checkbox" id="vGuide" checked> Guides<span class="vx"> center</span></label>
+            <label><input type="checkbox" id="vDot" checked> Pixel style<span class="vx"> OLED</span></label>
           </div>
           <div class="fctl vinfo"><span id="vCnt"></span><span id="vPos"></span><span id="vNote" style="color:#e8c15a"></span></div>
-          <div class="vptabs" role="tablist"><button type="button" data-p="pal" class="on">Elemen</button><button type="button" data-p="insp">Properti</button><button type="button" data-p="ls">Lapisan</button></div>
+          <div class="vptabs" role="tablist"><button type="button" data-p="pal" class="on">Elements</button><button type="button" data-p="insp">Properties</button><button type="button" data-p="ls">Layers</button></div>
           <div class="vcols">
-            <div><h3>Lapisan</h3><ul id="vLayers"></ul></div>
-            <div><h3>Properti</h3><div id="vInsp"></div></div>
+            <div><h3>Layers</h3><ul id="vLayers"></ul></div>
+            <div><h3>Properties</h3><div id="vInsp"></div></div>
           </div>
         </div>
         </div>
-        <button type="button" id="fvOpen">Buka pratinjau</button>
+        <button type="button" id="fvOpen">Open preview</button>
         <ul id="fChecks"></ul>
-        <label for="fCanon">DSL hasil normalisasi</label>
+        <label for="fCanon">Normalized DSL</label>
         <textarea id="fCanon" readonly spellcheck="false"></textarea>
         <div class="grid">
-          <button id="fUpload" type="submit" disabled>Unggah ke Firebase RTDB</button>
-          <button id="fZip" type="button" class="btn-ghost" disabled>Unduh paket ZIP</button>
+          <button id="fUpload" type="submit" disabled>Upload to Firebase RTDB</button>
+          <button id="fZip" type="button" class="btn-ghost" disabled>Download ZIP package</button>
         </div>
-        <button id="fClear" type="button" class="btn-ghost btn-clear">Bersihkan area kerja</button>
+        <button id="fClear" type="button" class="btn-ghost btn-clear">Clear workspace</button>
         <div id="fStatus" role="status" aria-live="polite"></div>
       </form>
     </section>
@@ -797,7 +821,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
 
 <aside id="dbPanel">
   <h2>Database <small id="dbCount"></small></h2>
-  <input id="dbSearch" type="search" placeholder="Cari nama, ID, kategori…  (Ctrl+K)" aria-label="Cari di database" autocomplete="off">
+  <input id="dbSearch" type="search" placeholder="Search name, ID, category…  (Ctrl+K)" aria-label="Search database" autocomplete="off">
   <div class="tabs">
     <div class="tab active" data-tab="game">Games</div>
     <div class="tab" data-tab="app">Apps</div>
@@ -812,30 +836,30 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
   <div class="sim-card" style="width:min(760px,100%)">
     <div class="sim-head">
       <h2 id="agTitle">AI Agent · <span id="agMode"></span></h2>
-      <select id="agProv" class="vbtn" aria-label="Penyedia AI" title="Penyedia AI"><option value="gemini">Gemini</option><option value="groq">Groq</option></select>
+      <select id="agProv" class="vbtn" aria-label="AI provider" title="AI provider"><option value="gemini">Gemini</option><option value="groq">Groq</option></select>
       <span id="agState"></span>
       <button type="button" id="agReset" class="vbtn">Reset</button>
-      <button type="button" id="agClose">Tutup</button>
+      <button type="button" id="agClose">Close</button>
     </div>
     <div id="agLog" aria-live="polite"></div>
-    <div class="agin"><textarea id="agIn" placeholder=""></textarea><button type="button" id="agSend" data-state="send" aria-label="Kirim" title="Kirim"><svg class="i-send" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg><svg class="i-stop" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg></button></div>
+    <div class="agin"><textarea id="agIn" placeholder=""></textarea><button type="button" id="agSend" data-state="send" aria-label="Send" title="Send"><svg class="i-send" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg><svg class="i-stop" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg></button></div>
   </div>
 </div>
 
 <div id="fvOverlay" role="dialog" aria-modal="true" aria-labelledby="fvTitle" aria-hidden="true">
   <div class="sim-card" style="width:min(620px,100%)">
     <div class="sim-head">
-      <h2 id="fvTitle">Pratinjau OLED 128×64</h2>
-      <button type="button" id="fvClose">Tutup</button>
+      <h2 id="fvTitle">OLED Preview 128×64</h2>
+      <button type="button" id="fvClose">Close</button>
     </div>
-      <canvas id="fOled" width="128" height="64" aria-label="Pratinjau watch face"></canvas>
+      <canvas id="fOled" width="128" height="64" aria-label="Watch face preview"></canvas>
       <div class="fctl">
-        <label>Jam <select id="fTimeMode"><option value="now">Jam browser</option><option value="manual">Manual</option><option value="none">Belum sinkron</option></select></label>
+        <label>Time <select id="fTimeMode"><option value="now">Browser time</option><option value="manual">Manual</option><option value="none">Not synced</option></select></label>
         <input type="datetime-local" step="1" id="fTimeVal">
         <label>Baterai <input type="range" id="fBatt" min="0" max="100" value="76" style="width:120px;padding:0"><output id="fBattOut">76%</output></label>
-        <label><input type="checkbox" id="fBt" checked> BLE terhubung</label>
-        <label>WiFi <select id="fWifi"><option value="0">Putus</option><option value="1">1 bar</option><option value="2">2 bar</option><option value="3">3 bar</option><option value="4" selected>4 bar</option></select></label>
-        <label>Notifikasi belum dibaca <input type="number" id="fUnread" min="0" max="99" value="2" style="width:70px"></label>
+        <label><input type="checkbox" id="fBt" checked> BLE connected</label>
+        <label>WiFi <select id="fWifi"><option value="0">Disconnected</option><option value="1">1 bar</option><option value="2">2 bar</option><option value="3">3 bar</option><option value="4" selected>4 bar</option></select></label>
+        <label>Unread notifications <input type="number" id="fUnread" min="0" max="99" value="2" style="width:70px"></label>
       </div>
   </div>
 </div>
@@ -844,8 +868,8 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
   <div class="sim-card">
     <div class="sim-head">
       <h2 id="simTitle">Simulator VynWatch</h2>
-      <span id="simState">Berhenti</span>
-      <button type="button" id="simClose">Tutup</button>
+      <span id="simState">Stopped</span>
+      <button type="button" id="simClose">Close</button>
     </div>
     <div class="sim-body">
       <div class="sim-left">
@@ -864,24 +888,24 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       </div>
       <div class="sim-right">
         <div class="sim-btns">
-          <button type="button" id="simRun">▶ Jalankan</button>
-          <button type="button" id="simStop">■ Henti</button>
-          <button type="button" id="simReset">Reset kode</button>
-          <button type="button" id="simRotate" title="Putar layar landscape ⇄ potret (sama dengan tombol rotate di bar navigasi)">⟳ Putar layar</button>
+          <button type="button" id="simRun">▶ Run</button>
+          <button type="button" id="simStop">■ Stop</button>
+          <button type="button" id="simReset">Reset code</button>
+          <button type="button" id="simRotate" title="Rotate screen landscape ⇄ potret (sama dengan tombol rotate di bar navigasi)">⟳ Rotate screen</button>
         </div>
-        <div class="sim-ind"><div id="led"></div><div id="ledTxt">LED: otomatis</div><div id="buzTxt">Buzzer: –</div></div>
+        <div class="sim-ind"><div id="led"></div><div id="ledTxt">LED: auto</div><div id="buzTxt">Buzzer: –</div></div>
         <div class="sim-opts">
-          <label><input type="checkbox" id="simAuto"> Gerak otomatis sensor</label>
-          <label><input type="checkbox" id="simDev" checked> Keluar otomatis seperti perangkat</label>
-          <label><input type="checkbox" id="simPhone" checked> Ponsel tersambung (internet &amp; suara ke teks)</label>
-          <label>Tema layar <select id="simTheme"><option value="0">Synthwave</option><option value="1">Sunset</option><option value="2">Aurora</option><option value="3">Ocean</option></select></label>
-          <label>Jam <select id="simTimeMode"><option value="now">Jam browser</option><option value="manual">Manual</option><option value="none">Belum sinkron</option></select></label>
+          <label><input type="checkbox" id="simAuto"> Auto sensor motion</label>
+          <label><input type="checkbox" id="simDev" checked> Auto-exit like the device</label>
+          <label><input type="checkbox" id="simPhone" checked> Phone connected (internet &amp; speech-to-text)</label>
+          <label>Screen theme <select id="simTheme"><option value="0">Synthwave</option><option value="1">Sunset</option><option value="2">Aurora</option><option value="3">Ocean</option></select></label>
+          <label>Time <select id="simTimeMode"><option value="now">Browser time</option><option value="manual">Manual</option><option value="none">Not synced</option></select></label>
           <input type="datetime-local" step="1" id="simTimeVal">
         </div>
         <div class="sensors" id="simSensors"></div>
         <label for="simStore" style="margin-top:14px">Data storage (JSON)</label>
         <textarea id="simStore" spellcheck="false">{"highscore":120,"name":"VYN"}</textarea>
-        <button type="button" id="simStoreApply">Terapkan</button>
+        <button type="button" id="simStoreApply">Apply</button>
         <pre id="simLog"></pre>
       </div>
     </div>
@@ -892,41 +916,41 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
 <div id="dbScrim"></div>
 <div id="authGate" hidden>
   <form id="authForm" class="gate-card" autocomplete="on">
-    <h2>Masuk admin</h2>
-    <p>Halaman ini mengubah database. Masuk dulu dengan akun admin Firebase.</p>
+    <h2>Admin sign in</h2>
+    <p>This page modifies the database. Sign in with a Firebase admin account first.</p>
     <label for="authEmail">Email</label><input id="authEmail" type="email" autocomplete="username" required>
-    <label for="authPass">Kata sandi</label><input id="authPass" type="password" autocomplete="current-password" required>
+    <label for="authPass">Password</label><input id="authPass" type="password" autocomplete="current-password" required>
     <div id="authErr" role="alert"></div>
-    <button type="submit">Masuk</button>
+    <button type="submit">Sign in</button>
   </form>
 </div>
 <dialog id="updateConfirm">
   <form method="dialog">
-    <h2>Update aplikasi/game?</h2>
+    <h2>Update app/game?</h2>
     <p id="updateConfirmMessage"></p>
     <div class="grid">
-      <button type="submit" value="no">Tidak</button>
-      <button type="submit" value="yes">Ya, update</button>
+      <button type="submit" value="no">No</button>
+      <button type="submit" value="yes">Yes, update</button>
     </div>
   </form>
 </dialog>
 <dialog id="delConfirm">
   <form method="dialog">
-    <h2>Hapus dari database?</h2>
+    <h2>Delete from database?</h2>
     <p id="delConfirmMessage"></p>
     <div class="grid">
-      <button type="submit" value="no">Batal</button>
-      <button type="submit" value="yes">Ya, hapus</button>
+      <button type="submit" value="no">Cancel</button>
+      <button type="submit" value="yes">Yes, delete</button>
     </div>
   </form>
 </dialog>
 <dialog id="clearConfirm">
   <form method="dialog">
-    <h2>Bersihkan area kerja?</h2>
+    <h2>Clear workspace?</h2>
     <p id="clearConfirmMessage"></p>
     <div class="grid">
-      <button type="submit" value="no">Batal</button>
-      <button type="submit" value="yes">Ya, bersihkan</button>
+      <button type="submit" value="no">Cancel</button>
+      <button type="submit" value="yes">Yes, clear</button>
     </div>
   </form>
 </dialog>
@@ -1019,7 +1043,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
         e.preventDefault();
         const err = document.getElementById("authErr"); err.textContent = "";
         try { await A.signInWithEmailAndPassword(auth, document.getElementById("authEmail").value.trim(), document.getElementById("authPass").value); resolve(); }
-        catch (ex) { err.textContent = "Gagal masuk: " + (ex.code || ex.message); }
+        catch (ex) { err.textContent = "Sign-in failed: " + (ex.code || ex.message); }
       }));
       document.getElementById("authGate").hidden = true;
       document.body.classList.remove("locked");
@@ -1040,7 +1064,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     dialog.showModal();
   });
 
-  const confirmClear = (message, noLabel = "Batal", yesLabel = "Ya, bersihkan", title = "Bersihkan area kerja?") => new Promise(resolve => {
+  const confirmClear = (message, noLabel = "Cancel", yesLabel = "Yes, clear", title = "Clear workspace?") => new Promise(resolve => {
     const dialog = $("clearConfirm");
     dialog.querySelector("h2").textContent = title;
     dialog.querySelector('button[value="no"]').textContent = noLabel;
@@ -1079,11 +1103,11 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
   });
   const deleteItem = async (path, id, name) => {
     const snap = path === 'watchfaces' ? facesData[id] : appsData[id];
-    if (!(await confirmDelete(`Hapus permanen "${name}" (${id}) dari Firebase RTDB? Kamu masih bisa mengurungkannya beberapa detik setelah ini.`))) return;
+    if (!(await confirmDelete(`Permanently delete "${name}" (${id}) from Firebase RTDB? You can still undo this for a few seconds.`))) return;
     try {
       await remove(ref(db, `${path}/${id}`));
-      window.mgToast(`"${name}" dihapus`, "ok", 9000, snap ? { label: "Urungkan", run: () => set(ref(db, `${path}/${id}`), snap).then(() => window.mgToast(`"${name}" dipulihkan`, "ok")).catch(e => window.mgToast(`Gagal memulihkan: ${e.message}`, "bad")) } : null);
-    } catch (err) { window.mgToast(`Gagal menghapus: ${err.message}`, "bad", 6000); }
+      window.mgToast(`"${name}" deleted`, "ok", 9000, snap ? { label: "Undo", run: () => set(ref(db, `${path}/${id}`), snap).then(() => window.mgToast(`"${name}" restored`, "ok")).catch(e => window.mgToast(`Failed to restore: ${e.message}`, "bad")) } : null);
+    } catch (err) { window.mgToast(`Failed to delete: ${err.message}`, "bad", 6000); }
   };
 
   function renderSidebar() {
@@ -1101,8 +1125,8 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     $("dbCount").textContent = total ? (q ? `${entries.length}/${total}` : total) : "";
     if (entries.length === 0) {
       list.innerHTML = q
-        ? `<p class="empty">Tidak ada hasil untuk "${esc(q)}".</p>`
-        : `<p class="empty">Belum ada ${isFace ? 'watch face' : currentTab}. Item yang kamu unggah akan muncul di sini.</p>`;
+        ? `<p class="empty">No results for "${esc(q)}".</p>`
+        : `<p class="empty">No ${isFace ? 'watch face' : currentTab} items yet. Items you upload will appear here.</p>`;
       return;
     }
 
@@ -1111,12 +1135,12 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       el.className = "item" + (loadedKey === currentTab + ":" + id ? " is-loaded" : "");
       el.innerHTML = `
         <div class="item-info">
-          <span class="item-name">${esc(data.name) || 'Tanpa Nama'}</span>
+          <span class="item-name">${esc(data.name) || 'Unnamed'}</span>
           <span class="item-id">${esc(id)}${isFace && data.tag ? ' · ' + esc(data.tag) : ''}${data.version ? ' · v' + esc(data.version) : ''}</span>
         </div>
         <div class="item-actions">
           <button type="button" class="btn-load" data-id="${esc(id)}">Muat</button>
-          <button type="button" class="btn-delete" data-path="${path}" data-id="${esc(id)}" data-name="${esc(data.name)}">Hapus</button>
+          <button type="button" class="btn-delete" data-path="${path}" data-id="${esc(id)}" data-name="${esc(data.name)}">Delete</button>
         </div>
       `;
       list.appendChild(el);
@@ -1872,7 +1896,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
         } else if (first.kind !== "call") fail("syntax error");
       }
 
-      // ----- Jalankan -----
+      // ----- Run -----
       funcs.push({ vararg: true, labels: new Set(), gotos: [], loops: [] });
       openScope();
       try {
@@ -1925,7 +1949,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
   })();
 
   function checkLua(code) {
-    if (!code.trim()) return { ok: false, msg: "Program Lua kosong.", diags: [] };
+    if (!code.trim()) return { ok: false, msg: "Lua program kosong.", diags: [] };
     const bytes = new TextEncoder().encode(code).length;
     if (bytes > 65536) return { ok: false, msg: `Ukuran ${bytes} B melebihi batas 65536 B (64 KiB).`, diags: [] };
     let diags;
@@ -1969,7 +1993,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     const lua = checkLua(editor.getRaw());
     if (lua.ok) { const total = new TextEncoder().encode(code).length; if (total > 65536) { lua.ok = false; lua.msg = `Ukuran ${total} B (termasuk ikon berwarna ±330 B) melebihi batas 65536 B.`; } }
     const checks = [
-      { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: huruf, angka, _ atau -, maksimum 24 karakter." : "ID unik wajib diisi.", good: "ID valid." },
+      { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: huruf, angka, _ atau -, maksimum 24 karakter." : "Unique ID wajib diisi.", good: "ID valid." },
       { ok: ["app", "game"].includes(v.type), msg: "Tipe tidak valid.", good: "Tipe valid." },
       { ok: !!v.name && v.name.length <= 32, msg: "Nama wajib diisi (maksimum 32 karakter).", good: "Nama valid." },
       { ok: !!v.version && v.version.length <= 12, msg: "Versi wajib diisi (maksimum 12 karakter).", good: "Versi valid." },
@@ -1994,7 +2018,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
   ["id", "type", "name", "version", "description", "thumbnail"].forEach(id => { $(id).addEventListener("input", schedule); $(id).addEventListener("change", schedule); });
   editor.session.on("change", schedule);
 
-  // ===== Impor ZIP (opsional) =====
+  // ===== Import ZIP (opsional) =====
   const normalizeLua = source => source.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
 
   async function readPackage(file) {
@@ -2060,7 +2084,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     catch (error) { status(`Paket ZIP tidak valid: ${error.message}`, true); }
   });
 
-  // ===== Unduh paket ZIP (app/game): format sama dengan impor =====
+  // ===== Download ZIP package (app/game): format sama dengan impor =====
   $("aZip").addEventListener("click", async () => {
     const { ok, record, errors } = validate();
     if (!ok) { status("Verifikasi gagal:\n• " + errors.join("\n• "), true); return; }
@@ -2104,15 +2128,15 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
         if (idMatch) conflicts.set(idMatch[0], idMatch[1]);
         nameMatches.forEach(([id, data]) => conflicts.set(id, data));
         const suggestions = [...conflicts.entries()]
-          .map(([id, data]) => `Nama: "${data?.name || "Tanpa Nama"}" · ID unik: "${id}"`)
+          .map(([id, data]) => `Nama: "${data?.name || "Tanpa Nama"}" · Unique ID: "${id}"`)
           .join("\n");
-        alert(`ID unik atau nama aplikasi/game cocok sebagian dengan data RTDB. Mungkin yang Anda maksud:\n\n${suggestions}\n\nTidak ada data yang diunggah. Periksa kembali nama dan ID unik.`);
+        alert(`Unique ID atau nama aplikasi/game cocok sebagian dengan data RTDB. Mungkin yang Anda maksud:\n\n${suggestions}\n\nTidak ada data yang diunggah. Periksa kembali nama dan Unique ID.`);
         return;
       }
       status("Mengunggah record ke RTDB…");
       await set(ref(db, `apps/${record.id}`), record);
       status(`Berhasil mengunggah /apps/${record.id}.`);
-      if (await confirmClear(`"${record.name}" berhasil diunggah ke /apps/${record.id}. Bersihkan area kerja sekalian? Pilih "Tidak, simpan dulu" kalau masih mau dikembangkan: semua isian dan kode tetap utuh.`, "Tidak, simpan dulu", "Ya, bersihkan", "Unggah berhasil")) {
+      if (await confirmClear(`"${record.name}" berhasil diunggah ke /apps/${record.id}. Clear workspace sekalian? Pilih "Tidak, simpan dulu" kalau masih mau dikembangkan: semua isian dan kode tetap utuh.`, "Tidak, simpan dulu", "Yes, clear", "Unggah berhasil")) {
         $("form").reset();
         $("version").value = "1.0.0";
         $("packageFile").value = "";
@@ -4313,7 +4337,7 @@ function __gc() collect(); collect() end
       setptr: b => { hasPtrCb = !!b; },                      // navRefreshPointer: on_pointer laman aktif (atau global)
       log: m => say("print: " + m)
     });
-    const ledAuto = () => { $("led").style.background = "#222"; $("led").style.boxShadow = "none"; $("ledTxt").textContent = "LED: otomatis"; ledTheme(); };
+    const ledAuto = () => { $("led").style.background = "#222"; $("led").style.boxShadow = "none"; $("ledTxt").textContent = "LED: auto"; ledTheme(); };
     // Tema neon simulator mengikuti warna LED. Tanpa argumen (rgb.auto / program berhenti) atau rgb(0,0,0) = LED mati -> kembali ke tema default sistem.
     let ledKey = "";
     function ledTheme(r, g, b) {
@@ -4384,7 +4408,7 @@ function __gc() collect(); collect() end
       if (/not enough memory|memory limit|out of memory/i.test(m)) return "melebihi batas memori interpreter (firmware 512 KiB; simulator memakai ±1,4–1,7× memori per nilai Lua, jadi batasnya sudah dilonggarkan); aplikasi dihentikan";
       if (/unreachable|memory access out of bounds|^abort|RuntimeError/i.test(m)) return "mesin Lua simulator berhenti tak terduga (" + m + "); biasanya akibat memori habis atau rekursi terlalu dalam";
       return m; };
-    // Tombol Jalankan/Henti satu slot: yang tampil mengikuti state (berjalan -> Henti, berhenti -> Jalankan)
+    // Tombol Run/Henti satu slot: yang tampil mengikuti state (berjalan -> Henti, berhenti -> Run)
     let active = false;
     const setActive = on => { active = !!on; $("simRun").hidden = active; $("simStop").hidden = !active; };
     // Setelah program berhenti, frame terakhir tetap di layar: lukis ulang bar navigasi supaya kotak navigasi kembali ke posisi semula (bukan tertinggal di titik lepas jari)
@@ -4538,7 +4562,7 @@ function __gc() collect(); collect() end
     // reason: "user" = tombol rotate (disimpan), "app" = permintaan aplikasi (sementara), "restore" = kembali ke pilihan pengguna (sementara)
     const rotateTo = (to, reason) => {
       if (rotBusy) return false;
-      if (kbOpen || kbPend) { if (reason === "user") say("Putar layar tidak tersedia saat keyboard virtual terbuka.", true); return false; }
+      if (kbOpen || kbPend) { if (reason === "user") say("Rotate screen tidak tersedia saat keyboard virtual terbuka.", true); return false; }
       rotBusy = true; resetPointer();
       const reduce = matchMedia("(prefers-reduced-motion:reduce)").matches;
       let done = false;
@@ -4558,7 +4582,7 @@ function __gc() collect(); collect() end
       return true;
     };
     const rotate = () => {
-      if (lockActive()) { say("Putar layar dikunci: aplikasi meminta orientasi " + (lockOri === "portrait" ? "potret" : "landscape") + ".", true); return; }
+      if (lockActive()) { say("Rotate screen dikunci: aplikasi meminta orientasi " + (lockOri === "portrait" ? "potret" : "landscape") + ".", true); return; }
       rotateTo(!portrait, "user");
     };
     // KEBIJAKAN ORIENTASI (cermin appOrientWanted / appOrientTick / appOrientPending di INO). Permintaan aplikasi berlaku HANYA selama program berjalan;
@@ -4570,7 +4594,7 @@ function __gc() collect(); collect() end
       const b = $("simRotate"); if (!b) return;
       const lk = lockActive();
       b.disabled = lk;
-      b.title = lk ? `Orientasi dikunci aplikasi (${lockOri === "portrait" ? "potret" : "landscape"}): tombol rotate disembunyikan, sama seperti di perangkat` : "Putar layar landscape ⇄ potret (sama dengan tombol rotate di bar navigasi)";
+      b.title = lk ? `Orientasi dikunci aplikasi (${lockOri === "portrait" ? "potret" : "landscape"}): tombol rotate disembunyikan, sama seperti di perangkat` : "Rotate screen landscape ⇄ potret (sama dengan tombol rotate di bar navigasi)";
     }
     function lockTick() {
       if (rotBusy) return;
@@ -5200,7 +5224,7 @@ function __gc() collect(); collect() end
     const warns = an.diags.filter(d => d.sev === "warning").length;
     const devName = v.name.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 15);
     const checks = [
-      { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: huruf, angka, _ atau -, maksimum 24 karakter." : "ID unik wajib diisi.", good: "ID valid." },
+      { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: huruf, angka, _ atau -, maksimum 24 karakter." : "Unique ID wajib diisi.", good: "ID valid." },
       { ok: FACE.TAGS.includes(v.tag), msg: "Kategori tidak valid.", good: "Kategori valid." },
       { ok: !!v.name && v.name.length <= 32, msg: "Nama wajib diisi (maksimum 32 karakter).", good: "Nama valid." },
       { ok: !!v.version && v.version.length <= 12, msg: "Versi wajib diisi (maksimum 12 karakter).", good: "Versi valid." },
@@ -5345,14 +5369,14 @@ function __gc() collect(); collect() end
         const conflicts = new Map();
         if (idMatch) conflicts.set(idMatch[0], idMatch[1]);
         nameMatches.forEach(([id, d]) => conflicts.set(id, d));
-        const suggestions = [...conflicts.entries()].map(([id, d]) => `Nama: "${d?.name || "Tanpa Nama"}" · ID unik: "${id}"`).join("\n");
-        alert(`ID unik atau nama watch face cocok sebagian dengan data RTDB. Mungkin yang Anda maksud:\n\n${suggestions}\n\nTidak ada data yang diunggah. Periksa kembali nama dan ID unik.`);
+        const suggestions = [...conflicts.entries()].map(([id, d]) => `Nama: "${d?.name || "Tanpa Nama"}" · Unique ID: "${id}"`).join("\n");
+        alert(`Unique ID atau nama watch face cocok sebagian dengan data RTDB. Mungkin yang Anda maksud:\n\n${suggestions}\n\nTidak ada data yang diunggah. Periksa kembali nama dan Unique ID.`);
         return;
       }
       fStatus("Mengunggah record ke RTDB…");
       await set(ref(db, `watchfaces/${record.id}`), record);
       fStatus(`Berhasil mengunggah /watchfaces/${record.id}.`);
-      if (await confirmClear(`Watch face "${record.name}" berhasil diunggah ke /watchfaces/${record.id}. Bersihkan area kerja sekalian? Pilih "Tidak, simpan dulu" kalau masih mau dikembangkan: semua isian dan DSL tetap utuh.`, "Tidak, simpan dulu", "Ya, bersihkan", "Unggah berhasil")) {
+      if (await confirmClear(`Watch face "${record.name}" berhasil diunggah ke /watchfaces/${record.id}. Clear workspace sekalian? Pilih "Tidak, simpan dulu" kalau masih mau dikembangkan: semua isian dan DSL tetap utuh.`, "Tidak, simpan dulu", "Yes, clear", "Unggah berhasil")) {
         $("fForm").reset();
         $("fVersion").value = "1.0.0";
         $("fPackage").value = "";
@@ -5369,7 +5393,7 @@ function __gc() collect(); collect() end
     }
   });
   // ======================================================================
-  // ===== Editor visual: model elemen <-> DSL teks (dua arah) =====
+  // ===== Visual editor: model elemen <-> DSL teks (dua arah) =====
   // ======================================================================
   (() => {
     const S = 6, M = 10, CW = 128 + 2 * M, CH = 64 + 2 * M, OPS = FACE.OPS, LIM = FACE.LIMIT;
@@ -5784,7 +5808,7 @@ function __gc() collect(); collect() end
     vs.addEventListener("touchend", () => { ty = null; release(); });
     vs.addEventListener("touchcancel", () => { ty = null; release(); });
 
-    // Tutup manual (tombol / Esc): tetap di posisi halaman semula
+    // Close manual (tombol / Esc): tetap di posisi halaman semula
     $("vfClose").addEventListener("click", () => exit(0));
     document.addEventListener("keydown", e => { if (on && e.key === "Escape") { e.preventDefault(); exit(0); } });
     addEventListener("resize", () => { if (on) { const L = vs.getBoundingClientRect(); slack = Math.min(72, Math.max(40, cvEl.getBoundingClientRect().top - L.top)); } });
@@ -5979,8 +6003,8 @@ function __gc() collect(); collect() end
       return file;
     }
     const FIELDS = {
-      app: [["name", "Nama"], ["id", "ID unik"], ["version", "Versi"], ["description", "Deskripsi"], ["type", "Tipe"], ["thumbnail", "Thumbnail 16×16"], ["code", "Kode Lua"]],
-      face: [["name", "Nama"], ["id", "ID unik"], ["version", "Versi"], ["description", "Deskripsi"], ["tag", "Kategori"], ["dsl", "Kode DSL"]]
+      app: [["name", "Nama"], ["id", "Unique ID"], ["version", "Versi"], ["description", "Deskripsi"], ["type", "Tipe"], ["thumbnail", "Thumbnail 16×16"], ["code", "Kode Lua"]],
+      face: [["name", "Nama"], ["id", "Unique ID"], ["version", "Versi"], ["description", "Deskripsi"], ["tag", "Kategori"], ["dsl", "Kode DSL"]]
     };
     const STEPS = [["_v", "Verifikasi"], ["_z", "Membungkus paket ZIP"], ["_f", "Mengisi semua kolom"]];
     // Baca nilai string sebuah kunci dari JSON yang masih mengalir (parsial)
@@ -6065,7 +6089,7 @@ function __gc() collect(); collect() end
             try { file = await pack(m, o, P.step); } catch (e) { P.fail(); throw e; }
             if (sig.aborted) break;
             P.end();
-            addView(m, "ai", `✓ Paket "${file.name}" dibuat dan semua kolom terisi (verifikasi lulus). Tutup jendela ini untuk melihat dan mengunggah.`, file);
+            addView(m, "ai", `✓ Paket "${file.name}" dibuat dan semua kolom terisi (verifikasi lulus). Close jendela ini untuk melihat dan mengunggah.`, file);
             hist[m].push({ role: "user", text }, { role: "model", text: raw }); persist(); break;
           }
           P.fail();
@@ -6285,7 +6309,7 @@ function __gc() collect(); collect() end
   const act=(id,fn)=>$(id).addEventListener('click',()=>{snap();fn();draw();write()});
   act('tpClr',()=>px.fill(0));
   act('tpFlip',()=>{const n=new Uint8Array(256);for(let y=0;y<16;y++)for(let x=0;x<16;x++)n[y*16+x]=px[y*16+15-x];px=n});
-  $('tpFill').addEventListener('click',()=>{fill=!fill;$('tpFill').setAttribute('aria-pressed',fill);$('tpFill').textContent='Ember: '+(fill?'hidup':'mati')});
+  $('tpFill').addEventListener('click',()=>{fill=!fill;$('tpFill').setAttribute('aria-pressed',fill);$('tpFill').textContent='Bucket: '+(fill?'on':'off')});
   $('tpUndo').addEventListener('click',()=>{if(!hist.length)return window.mgToast('Tidak ada yang bisa diurungkan.','ok',1800);const h=hist.pop();px=h.px;pal=h.pal;draw();write()});
   $('tpImgBtn').addEventListener('click',()=>$('tpImg').click());
   // Gambar -> ikon berwarna: skala ke 16x16, lalu kuantisasi k-means ke 15 warna (alpha < 50% = transparan)
@@ -6341,6 +6365,115 @@ function __gc() collect(); collect() end
     }else if(open&&c&&k==='.'){stop();$('simStop').click()}
     else if(open&&e.altKey&&k.toLowerCase()==='r'){stop();$('simReset').click()}
   },true);
+})();
+</script>
+
+<div id="gdWin" role="dialog" aria-label="Lua programming guide">
+  <div id="gdBar"><b>Lua Guide</b><button type="button" class="gb" id="gdMin" title="Minimize" aria-label="Minimize">–</button><button type="button" class="gb" id="gdX" title="Close" aria-label="Close">✕</button></div>
+  <div id="gdBody"></div>
+  <i class="gr" data-d="n"></i><i class="gr" data-d="s"></i><i class="gr" data-d="e"></i><i class="gr" data-d="w"></i><i class="gr" data-d="ne"></i><i class="gr" data-d="nw"></i><i class="gr" data-d="se"></i><i class="gr" data-d="sw"></i>
+</div>
+<script>
+(() => {
+  const GUIDE_URL = "LUA-PROGRAMMING-GUIDE.md";
+  const $ = id => document.getElementById(id), win = $("gdWin"), bar = $("gdBar"), body = $("gdBody"), openBtn = $("gdOpen"), minBtn = $("gdMin");
+  const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // --- minimal Markdown renderer ---
+  const inl = s => {
+    const codes = [];
+    s = s.replace(/`([^`]+)`/g, (_, c) => (codes.push(c), "\u0000" + (codes.length - 1) + "\u0000"));
+    s = esc(s).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => "<code>" + esc(codes[i]) + "</code>");
+  };
+  const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+  const special = l => /^(```|#{1,6}\s|>|\s*([-*]|\d+\.)\s|\|)/.test(l);
+  function md(text) {
+    const L = text.replace(/\r/g, "").split("\n"); let h = "", i = 0, m;
+    while (i < L.length) {
+      const l = L[i];
+      if (/^```/.test(l)) { const b = []; i++; while (i < L.length && !/^```/.test(L[i])) b.push(L[i++]); i++; h += "<pre><code>" + esc(b.join("\n")) + "</code></pre>"; continue; }
+      if ((m = l.match(/^(#{1,6})\s+(.*)/))) { h += `<h${m[1].length}>${inl(m[2])}</h${m[1].length}>`; i++; continue; }
+      if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(l)) { h += "<hr>"; i++; continue; }
+      if (/^\|/.test(l) && /^\|?\s*:?-{2,}/.test(L[i + 1] || "")) {
+        const hd = cells(l); i += 2; let rows = "";
+        while (i < L.length && /^\|/.test(L[i])) rows += "<tr>" + cells(L[i++]).map(c => `<td>${inl(c)}</td>`).join("") + "</tr>";
+        h += "<table><thead><tr>" + hd.map(c => `<th>${inl(c)}</th>`).join("") + "</tr></thead><tbody>" + rows + "</tbody></table>"; continue;
+      }
+      if (/^\s*([-*]|\d+\.)\s+/.test(l)) {
+        const ord = /^\s*\d+\./.test(l); let items = "";
+        while (i < L.length && /^\s*([-*]|\d+\.)\s+/.test(L[i])) items += `<li>${inl(L[i++].replace(/^\s*([-*]|\d+\.)\s+/, ""))}</li>`;
+        h += ord ? `<ol>${items}</ol>` : `<ul>${items}</ul>`; continue;
+      }
+      if (/^>/.test(l)) { const b = []; while (i < L.length && /^>/.test(L[i])) b.push(L[i++].replace(/^>\s?/, "")); h += `<blockquote><p>${inl(b.join(" "))}</p></blockquote>`; continue; }
+      if (!l.trim()) { i++; continue; }
+      const p = []; while (i < L.length && L[i].trim() && !special(L[i])) p.push(L[i++]);
+      if (!p.length) p.push(L[i++]);
+      h += `<p>${inl(p.join(" "))}</p>`;
+    }
+    return h;
+  }
+  // --- load guide ---
+  let loaded = false;
+  async function load() {
+    if (loaded) return; body.textContent = "Loading guide…";
+    try {
+      const r = await fetch(GUIDE_URL); if (!r.ok) throw new Error(`${GUIDE_URL} not found (HTTP ${r.status}). Place it in the same folder as this page.`);
+      body.innerHTML = md(await r.text()); loaded = true;
+    } catch (e) {
+      body.innerHTML = `<p style="color:var(--warn)">${esc(e.message)}</p><p>Or choose the guide file manually:</p><input type="file" id="gdFile" accept=".md,.markdown,.txt,text/markdown,text/plain">`;
+      $("gdFile").addEventListener("change", async ev => { const f = ev.target.files[0]; if (f) { body.innerHTML = md(await f.text()); loaded = true; } });
+    }
+  }
+  // --- geometry ---
+  const MINW = 260, MINH = 140, BAR_H = 36, MIN_BAR_W = 220;
+  let g = null, minimized = false, saved = null;
+  const vw = () => window.innerWidth, vh = () => window.innerHeight;
+  function apply() {
+    g.w = Math.min(Math.max(g.w, MINW), vw()); g.h = Math.min(Math.max(g.h, MINH), vh());
+    const w = minimized ? MIN_BAR_W : g.w;
+    g.x = Math.min(Math.max(g.x, 60 - w), vw() - 60); g.y = Math.min(Math.max(g.y, 0), vh() - BAR_H);
+    win.style.left = g.x + "px"; win.style.top = g.y + "px"; win.style.width = w + "px"; win.style.height = minimized ? "auto" : g.h + "px";
+  }
+  function init() {
+    const w = Math.min(520, vw() - 16), h = Math.min(Math.round(vh() * .7), vh() - 16);
+    g = { w, h, x: Math.max(8, vw() - w - 24), y: Math.max(8, 70) }; apply();
+  }
+  function setOpen(on) {
+    if (on && !g) init();
+    win.classList.toggle("show", on); openBtn.textContent = on ? "Hide Guide" : "Show Guide"; openBtn.setAttribute("aria-expanded", on);
+    if (on) { apply(); load(); }
+  }
+  openBtn.addEventListener("click", () => setOpen(!win.classList.contains("show")));
+  $("gdX").addEventListener("click", () => setOpen(false));
+  minBtn.addEventListener("click", () => {
+    minimized = !minimized; win.classList.toggle("min", minimized);
+    minBtn.textContent = minimized ? "▢" : "–"; const t = minimized ? "Maximize" : "Minimize"; minBtn.title = t; minBtn.setAttribute("aria-label", t); apply();
+  });
+  // --- drag (title bar) ---
+  let drag = null;
+  bar.addEventListener("pointerdown", e => {
+    if (e.target.closest("button") || e.button > 0) return;
+    drag = { px: e.clientX, py: e.clientY, x: g.x, y: g.y }; bar.setPointerCapture(e.pointerId); bar.classList.add("drag"); e.preventDefault();
+  });
+  bar.addEventListener("pointermove", e => { if (!drag) return; g.x = drag.x + e.clientX - drag.px; g.y = drag.y + e.clientY - drag.py; apply(); });
+  const endDrag = () => { drag = null; bar.classList.remove("drag"); };
+  bar.addEventListener("pointerup", endDrag); bar.addEventListener("pointercancel", endDrag);
+  // --- resize (edges & corners) ---
+  win.querySelectorAll(".gr").forEach(el => {
+    let s = null; const d = el.dataset.d;
+    el.addEventListener("pointerdown", e => { s = { px: e.clientX, py: e.clientY, ...g }; el.setPointerCapture(e.pointerId); e.preventDefault(); });
+    el.addEventListener("pointermove", e => {
+      if (!s) return; const dx = e.clientX - s.px, dy = e.clientY - s.py;
+      if (d.includes("e")) g.w = Math.max(MINW, s.w + dx);
+      if (d.includes("s")) g.h = Math.max(MINH, s.h + dy);
+      if (d.includes("w")) { const nw = Math.max(MINW, s.w - dx); g.x = s.x + (s.w - nw); g.w = nw; }
+      if (d.includes("n")) { const nh = Math.max(MINH, s.h - dy); g.y = s.y + (s.h - nh); g.h = nh; }
+      apply();
+    });
+    const end = () => { s = null; }; el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+  });
+  window.addEventListener("resize", () => { if (g && win.classList.contains("show")) apply(); });
 })();
 </script>
 </body>
