@@ -62,7 +62,7 @@ Cara membuat paling mudah: buka bagian **Gambar ikon berwarna dengan kuas piksel
 
 ## Alur program
 
-Firmware menjalankan chunk Lua satu kali ketika aplikasi dibuka. Deklarasikan state di tingkat teratas, implementasikan `draw()` untuk menggambar layar, dan tambahkan callback input bila diperlukan. Firmware memanggil `draw()` pada setiap frame aplikasi; callback input dipanggil saat state input berubah atau menerima langkah, dan hasil `net` serta event `speech` dikirim ke callback masing-masing sebelum `draw()` frame berikutnya. Program harus mendefinisikan `draw()`.
+Firmware menjalankan chunk Lua satu kali ketika aplikasi dibuka. Deklarasikan state di tingkat teratas, implementasikan `draw()` untuk menggambar layar, dan tambahkan callback input bila diperlukan. Firmware memanggil `draw()` pada setiap frame aplikasi; callback input dipanggil saat state input berubah atau menerima langkah, dan hasil `net` serta event `speech` dikirim ke callback masing-masing sebelum `draw()` frame berikutnya. Program harus mendefinisikan `draw()` global **atau** mendaftarkan laman lewat `nav.page` (setiap laman punya `draw()` sendiri; lihat [Navigasi dan laman](#navigasi-dan-laman-nav)). Tanpa keduanya, aplikasi gagal dimulai dengan error `script must define draw() or register pages with nav.page()`.
 
 ```lua
 local count = 0
@@ -128,6 +128,7 @@ Kategori API:
 | Data hardware (baca) | gerak, baterai, suhu, waktu, tingkat suara, status pad/SW, uptime | `vyn.request` |
 | Aktuator (perintah) | LED RGB, buzzer | `vyn.request` dengan params |
 | Event input | `on_touch`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_pointer` | callback (format sudah kanonik) |
+| Navigasi laman | laman + stack riwayat, aturan tombol Back, `on_back` | tabel `nav` (lihat [Navigasi dan laman](#navigasi-dan-laman-nav)) |
 | Internet | permintaan HTTP/HTTPS lewat ponsel, asinkron | tabel `net` (`vyn.has("net.http")`) |
 | Aliran mikrofon | gelombang mentah int16 mono 8000 Hz (bukan rekaman) | tabel `mic` (`vyn.has("mic.stream")`) |
 | Suara ke teks | transkripsi offline di ponsel atas audio yang diberikan program | tabel `speech` (`vyn.has("speech.transcribe")`) |
@@ -336,7 +337,7 @@ Layar bisa diputar antara **landscape (320×192)** dan **potret (240×272)** ole
 - Kode yang **menulis angka mentah** (`320`, `192`, `160`, `96`, `x = 300`) akan terpotong atau menumpuk di potret. Ganti dengan ekspresi relatif atau hitung dari `screen.width()` / `screen.height()`.
 - Ukuran huruf tetap 1..4 (font 6×8 dikali ukuran). Di potret lebar hanya 240 px: bila teks tidak muat, kecilkan `ukuran`, singkat teksnya, atau pindahkan ke baris berikutnya (`screen.text_width(teks, ukuran)` memberi lebar sebenarnya).
 
-**`on_resize(width, height, orientation)`** (opsional) dipanggil SEKALI saat orientasi berubah, sebelum `draw()` berikutnya. `width`/`height` adalah ukuran kanvas baru, `orientation` adalah `"landscape"` atau `"portrait"`. Gunakan untuk menghitung ulang state yang bergantung ukuran (posisi bola, grid permainan, tinggi gulir). Aplikasi yang tidak memerlukannya cukup menggambar berdasarkan ukuran terbaru di `draw()`.
+**`on_resize(width, height, orientation)`** (opsional) dipanggil SEKALI saat orientasi berubah, sebelum `draw()` berikutnya. `width`/`height` adalah ukuran kanvas baru, `orientation` adalah `"landscape"` atau `"portrait"`. Gunakan untuk menghitung ulang state yang bergantung ukuran (posisi bola, grid permainan, tinggi gulir). Aplikasi yang tidak memerlukannya cukup menggambar berdasarkan ukuran terbaru di `draw()`. Untuk aplikasi berlaman, lihat bagian *Orientasi* di [Navigasi dan laman](#navigasi-dan-laman-nav).
 
 **`screen.split(main, side, size [, size_potret [, gap]])`** adalah padanan `flex-direction` yang berganti menurut orientasi. Ia mendaftarkan dua area bernama (tanpa menggambar) yang bisa diacu dengan `@nama.properti`:
 
@@ -555,7 +556,7 @@ Argumen `on_pointer`:
 
 Di mode pointer, layar **tidak lagi berperan sebagai SW dan pad touch**: ketuk tidak menjadi klik SW, tahan tidak menjadi tahan SW, seret vertikal tidak menjadi `on_encoder`, dan usap horizontal tidak menjadi `on_swipe`. Seluruh sentuhan di area aplikasi dikirim apa adanya sebagai koordinat dan status tekan. Hal yang tetap dimiliki sistem:
 
-- Bar judul (24 px teratas): mengetuk tombol x di kanan membuka dialog Suspend/Close.
+- Bar judul (24 px teratas): hanya hiasan, tombol x di kanan tidak berfungsi. Keluar dari aplikasi lewat handle navigasi sistem (seret ke atas = Home, ke kiri = Back, ke kanan = Recents).
 - Pad touch fisik, tombol SW fisik, dan encoder fisik tetap mengirim `on_touch`, `on_sw`, `on_swipe`, dan `on_encoder` seperti biasa.
 - Handle navigasi sistem, tombol *rotate* di kanan bar navigasi (bila aplikasi tidak mengunci orientasi), dan keyboard virtual tetap menang atas aplikasi.
 
@@ -1103,6 +1104,7 @@ Tabel `app` hanya-baca dari sisi program melalui API publik yang disediakan:
 | `app.id` | ID katalog aplikasi. |
 | `app.name` | Nama aplikasi. |
 | `app.keep_alive()` | Fungsi tanpa argumen untuk mencegah aplikasi ditutup otomatis saat idle (lihat di bawah). |
+| `app.exit()` | Fungsi tanpa argumen yang menutup aplikasi (CLOSE), sama dengan `nav.exit()`. Firmware menutup aplikasi pada pemeriksaan frame berikutnya, bukan seketika; sisa kode di callback yang memanggilnya tetap dijalankan. |
 
 Aplikasi dan game yang dibiarkan tanpa input (sentuhan, tombol, atau encoder) selama sekitar 2 menit ditutup otomatis oleh firmware dan kembali ke menu. Program yang memang perlu tetap berjalan tanpa input, misalnya jam, monitor sensor, atau permainan yang berjalan sendiri, memanggil `app.keep_alive()` agar waktu idle dihitung ulang dari nol. Selama dipanggil berkala, layar juga tidak masuk mode standby. Panggil seperlunya, misalnya di `draw()` saat program masih aktif; berhenti memanggilnya berarti aplikasi kembali tunduk pada timeout idle.
 
@@ -1117,6 +1119,173 @@ end
 ```
 
 Contoh: `screen.text(4, 18, app.name)`.
+
+### Navigasi dan laman (`nav`)
+
+Aplikasi yang punya beberapa layar (daftar, detail, pengaturan, dialog konfirmasi) sebaiknya dibagi menjadi **laman** (*page*). Tiap laman punya fungsinya sendiri (`draw`, `on_swipe`, `on_sw`, ...) dan perpindahan antar laman diingat dalam **stack riwayat**, seperti activity stack Android atau riwayat browser. Tombol **Back** sistem memakai stack itu: Back kembali ke laman sebelumnya, dan aplikasi baru ditutup (CLOSE) bila aturan Back laman memutuskan keluar atau yang tersisa hanya laman akar.
+
+Hal yang tidak berubah:
+
+- Aplikasi **tanpa** `nav.page` berjalan persis seperti sebelumnya: `draw()` dan callback global, Back = tutup aplikasi (atau fungsi global `on_back()` bila ada; lihat di bawah).
+- Tombol **Home** dan **Menu/Recents** tidak lewat `nav`. Keduanya selalu menutup tampilan dan men-*suspend* aplikasi. Stack tetap utuh, dan saat aplikasi dilanjutkan, laman terakhir tampil lagi.
+- Bar judul sistem memakai `title` laman aktif bila ada; selain itu memakai nama aplikasi. `title` hanya menampilkan ASCII; karakter non-ASCII tidak ditampilkan.
+
+#### Mendaftarkan laman: `nav.page(nama, handler)`
+
+Panggil di **kode level-atas**, satu kali per laman. `handler` adalah tabel:
+
+```lua
+nav.page("daftar", {
+  title = "Daftar",                 -- opsional: judul bar atas
+  back  = "pop",                    -- opsional: aturan Back (bawaan "pop")
+  draw  = function() ... end,       -- WAJIB
+  on_enter = function(params, alasan, hasil) ... end,
+  on_leave = function(alasan) ... end,
+  on_back  = function() ... end,
+  on_pointer = function(state, x, y) ... end,
+  on_touch = function(pad, touched) ... end,
+  on_sw = function(pressed) ... end,
+  on_swipe = function(direction) ... end,
+  on_encoder = function(step) ... end,
+  on_text = function(text, submitted) ... end,
+  on_resize = function(width, height, orientation) ... end,
+})
+```
+
+| Field | Tipe | Arti |
+|---|---|---|
+| `draw` | fungsi, **wajib** | Dipanggil tiap frame selama laman ini tampil. |
+| `title` | string | Judul bar atas, menggantikan nama aplikasi. |
+| `back` | string | Aturan Back laman ini (lihat *Aturan Back*). |
+| `on_back` | fungsi | Menangani Back secara dinamis (lihat *Aturan Back*). |
+| `on_enter`, `on_leave` | fungsi | Siklus hidup laman (lihat di bawah). |
+| `on_pointer`, `on_touch`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_resize` | fungsi | Sama seperti callback global dengan nama yang sama (argumen identik), tetapi khusus laman ini. |
+
+Aturan pendaftaran:
+
+- Nama laman 1 sampai 16 karakter: huruf, angka, `_`, `-`, `.`. Nama `pop`, `exit`, dan `ignore` dicadangkan untuk aturan Back. Nama harus unik.
+- Maksimal 32 laman terdaftar.
+- Field fungsi harus fungsi dan `title`/`back` harus string, kalau tidak `nav.page` melempar error.
+- Tanpa pemanggilan `nav.start`, **laman yang pertama didaftarkan** menjadi laman akar setelah kode level-atas selesai.
+
+**Pemilihan callback.** Saat ada event input, firmware memanggil handler dengan nama itu milik **laman aktif**; bila laman aktif tidak punya, firmware memanggil fungsi **global** dengan nama yang sama (jadi callback global bisa dipakai bersama oleh semua laman). Hal yang sama berlaku untuk mode pointer: `on_pointer` di laman aktif, atau `on_pointer` global, mengaktifkan pengiriman sentuhan mentah; perpindahan laman memperbarui keputusan ini otomatis. `draw()` global tidak dipakai bila aplikasi mendaftarkan laman. Callback `net` dan `speech` tidak terikat laman (callback-nya tetap dipanggil walau laman sudah berganti).
+
+#### Fungsi navigasi
+
+| Fungsi | Hasil | Arti |
+|---|---|---|
+| `nav.start(nama [, params])` | - | Menjadikan `nama` laman akar; stack dikosongkan. Alasan `on_enter`: `"start"`. |
+| `nav.push(nama [, params])` | - | Membuka laman di atas laman sekarang; laman sekarang **tetap di stack**. Maksimal 12 laman di stack. |
+| `nav.replace(nama [, params])` | - | Mengganti laman teratas (yang diganti dibuang dari stack). |
+| `nav.reset(nama [, params])` | - | Laman baru menjadi akar dan seluruh riwayat dibuang. |
+| `nav.pop([hasil])` | boolean | Kembali satu laman. `hasil` (nilai apa pun) dikirim ke `on_enter` laman tujuan. `false` bila sudah di laman akar (tidak terjadi apa-apa). |
+| `nav.pop_to(nama [, inklusif [, hasil]])` | boolean | Memangkas stack sampai laman `nama` tampil lagi; `inklusif = true` membuang `nama` itu juga. `false` bila `nama` tidak ada di stack atau stack akan kosong. |
+| `nav.back()` | boolean | Sama dengan menekan Back (menjalankan `on_back` / aturan `back`). `true` bila ditangani di dalam aplikasi, `false` bila aplikasi sedang ditutup. |
+| `nav.exit()` | - | Menutup aplikasi (CLOSE). Sama dengan `app.exit()`. |
+| `nav.current()` | nama, params | Laman teratas dan params-nya (`nil` bila aplikasi tidak memakai laman). |
+| `nav.params()` | params | Params laman teratas. |
+| `nav.depth()` | integer | Jumlah laman di stack (0 bila tidak memakai laman). |
+| `nav.stack()` | array | Nama laman dari akar ke atas, mis. `{ "daftar", "detail" }`. |
+| `nav.can_back()` | boolean | `true` bila `nav.pop()` bisa kembali (stack lebih dari satu). |
+| `nav.has(nama)` | boolean | Laman `nama` terdaftar. |
+| `nav.in_stack(nama)` | boolean | Laman `nama` sedang ada di stack. |
+
+`params` bisa nilai apa pun (biasanya tabel). Yang disimpan adalah **referensi**, bukan salinan: mengubah tabel itu dari laman lain terlihat oleh laman yang memilikinya. Nama laman yang belum didaftarkan menghasilkan error `unknown page '<nama>' (register it with nav.page)` dan aplikasi dihentikan.
+
+#### Siklus hidup: `on_enter` dan `on_leave`
+
+`on_enter(params, alasan, hasil)` dipanggil setiap kali laman menjadi laman teratas:
+
+| `alasan` | Kapan |
+|---|---|
+| `"start"` | Laman dibuka sebagai akar (`nav.start`, atau akar otomatis saat aplikasi dimulai). |
+| `"push"` | Dibuka lewat `nav.push`. |
+| `"replace"` | Menggantikan laman sebelumnya lewat `nav.replace` (atau Back bernama laman yang tidak ada di stack). |
+| `"reset"` | Menjadi akar baru lewat `nav.reset`. |
+| `"back"` | Laman ini tampil lagi karena laman di atasnya ditutup (`nav.pop`, `nav.pop_to`, Back). `hasil` berisi argumen `nav.pop(hasil)` / `nav.pop_to(..., hasil)`; `nil` bila tidak ada. |
+
+`on_leave(alasan)` dipanggil saat laman ditinggalkan. `alasan`: `"push"` (tertutup tetapi tetap di stack), `"pop"`, `"replace"`, atau `"reset"`. **Dilarang memanggil `nav.*` di dalam `on_leave`** (error `cannot navigate inside on_leave`). Di `on_enter` boleh berpindah laman lagi (mis. mengalihkan ke laman login), tetapi rantai perpindahan dibatasi 8 tingkat (error `navigation loop`).
+
+Variabel Lua milik aplikasi tidak direset oleh perpindahan laman, jadi inisialisasi ulang di `on_enter` bila perlu. Yang dibuang saat laman ditutup hanya entri stack dan params-nya; tabel handler laman tetap terdaftar.
+
+#### Aturan Back
+
+Saat Back ditekan, firmware memeriksa laman teratas dengan urutan ini:
+
+1. Bila laman punya `on_back`, ia dipanggil tanpa argumen:
+   - `true`: Back sudah ditangani sendiri oleh laman; tidak terjadi apa-apa lagi.
+   - **string**: aturan sesaat untuk Back ini (nilai seperti `back` di bawah, mengabaikan `back` laman).
+   - `nil`/`false`/lainnya: lanjut ke langkah 2.
+2. Aturan `back` laman (bawaan `"pop"`):
+
+| Aturan | Arti |
+|---|---|
+| `"pop"` | Kembali ke laman sebelumnya di stack. Di laman akar: aplikasi ditutup. |
+| `"exit"` | Menutup aplikasi dari laman ini, berapa pun isi stack. |
+| `"ignore"` | Back tidak melakukan apa-apa (mis. saat proses penting berjalan). |
+| `"<nama laman>"` | Pindah ke laman itu. Bila ada di stack, stack dipangkas sampai laman itu; bila tidak, laman ini **diganti** olehnya. Nama laman sendiri = tidak melakukan apa-apa. |
+
+String aturan harus 1 sampai 16 karakter; selain itu terjadi error. `on_back` yang melempar error menghentikan aplikasi seperti error callback lain.
+
+**Aplikasi tanpa `nav.page`:** Back memanggil fungsi global `on_back()` bila ada (mengembalikan `true` = ditangani, aplikasi tetap berjalan); bila tidak ada, atau mengembalikan selain `true`, aplikasi ditutup.
+
+#### Orientasi
+
+Bila orientasi berganti selagi laman tertutup (tetap di stack), laman yang kembali tampil lewat `"back"` menerima `on_resize(width, height, orientation)` miliknya **sebelum** `on_enter`. Untuk perubahan orientasi saat laman sedang tampil, firmware memicu `on_resize` hanya bila aplikasi mendefinisikan fungsi global `on_resize`; bila ada, firmware memanggil handler `on_resize` laman aktif lebih dulu dan fungsi global bila laman tidak punya. Praktisnya, bila tiap laman perlu `on_resize` sendiri, definisikan juga `on_resize` global (boleh kosong).
+
+#### Contoh: tiga laman dengan hasil balik
+
+```lua
+local items = { "Apel", "Jeruk", "Mangga" }
+local pilih = 1
+local dibeli = {}
+
+nav.page("daftar", {
+  title = "Daftar",
+  back  = "exit",                      -- Back di sini langsung menutup aplikasi
+  draw  = function()
+    for i, nama in ipairs(items) do
+      local y = 8 + (i - 1) * 26
+      if i == pilih then screen.fill_rect(0, y - 4, screen.width(), 24, 0x204060) end
+      screen.text(8, y, nama .. (dibeli[nama] and "  (dibeli)" or ""), 0xFFFFFF, 2)
+    end
+  end,
+  on_encoder = function(step) pilih = (pilih - 1 + step) % #items + 1 end,
+  on_sw = function(pressed)
+    if pressed then nav.push("detail", { nama = items[pilih] }) end
+  end,
+  on_enter = function(params, alasan, hasil)
+    if alasan == "back" and hasil then dibeli[hasil.nama] = true end   -- hasil dari laman "konfirm"
+  end,
+})
+
+nav.page("detail", {
+  title = "Detail",                    -- back bawaan "pop": kembali ke "daftar"
+  draw  = function()
+    screen.text(8, 12, nav.params().nama, 0xFFFFFF, 3)
+    screen.text(8, 60, "Tekan SW untuk beli", 0x909090, 2)
+  end,
+  on_sw = function(pressed)
+    if pressed then nav.push("konfirm", nav.params()) end
+  end,
+})
+
+nav.page("konfirm", {
+  title = "Konfirmasi",
+  draw  = function()
+    screen.text(8, 12, "Beli " .. nav.params().nama .. "?", 0xFFFFFF, 2)
+    screen.text(8, 60, "SW = ya, Back = batal", 0x909090, 2)
+  end,
+  on_sw = function(pressed)
+    if pressed then
+      -- pangkas "konfirm" dan "detail", kembali ke "daftar" membawa hasil
+      nav.pop_to("daftar", false, { nama = nav.params().nama })
+    end
+  end,
+})
+```
+
+Alurnya: `daftar` (akar otomatis, karena didaftarkan pertama) → SW → `detail` → SW → `konfirm`. SW di `konfirm` memangkas stack kembali ke `daftar` sambil mengirim `hasil`; Back di `konfirm` atau `detail` hanya kembali satu laman; Back di `daftar` menutup aplikasi karena `back = "exit"`.
 
 ### Penyimpanan NVS per aplikasi/game
 
@@ -1204,7 +1373,7 @@ Thumbnail OLED berukuran 16×16 piksel, monokrom, MSB-first. Representasi hex-ny
 
 ## Membuat dan mengunggah program
 
-1. Salin salah satu folder di [app-store-examples/](./app-store-examples/) dan edit `main.lua`. Pertahankan `draw()` dan callback dengan nama/argumen sesuai panduan ini.
+1. Salin salah satu folder di [app-store-examples/](./app-store-examples/) dan edit `main.lua`. Pertahankan `draw()` (atau laman `nav.page` beserta `draw`-nya) dan callback dengan nama/argumen sesuai panduan ini.
 2. Ubah `code` di `record.json` agar source-nya sama dengan `main.lua`; pastikan `thumbnail.hex` sesuai dengan field `thumbnail`.
 3. Buka [app-store-admin.html](./app-store-admin.html) dari local web server dan pilih ZIP lengkap. Setelah ZIP diparse, periksa seluruh kolom yang terisi (termasuk dropdown `app/game`), lalu tekan satu tombol **Unggah ke Firebase RTDB**. ZIP dibatasi 2 MiB dan source Lua 64 KiB UTF-8.
 4. Hubungkan perangkat ke Android app dan unduh aplikasi. Native tetap menjadi perantara katalog dan BLE; ia tidak mengeksekusi Lua atau perlu perubahan untuk format program ini. Untuk program yang memakai `net` dan `speech`, Native juga mengerjakan permintaan HTTP dan transkripsi suara atas permintaan firmware.
@@ -1217,6 +1386,7 @@ Thumbnail OLED berukuran 16×16 piksel, monokrom, MSB-first. Representasi hex-ny
 - Source program dibatasi 64 KiB, alokasi interpreter 512 KiB (48 KiB pada perangkat tanpa PSRAM), dan callback/initialization Lua masing-masing dibatasi sekitar 30.000 instruksi.
 - Satu-satunya jalur ke hardware adalah Device API (`vyn.request` dan pembungkusnya) serta kanvas `screen`. Operasi hardware terbatas ke layar, status input, permintaan teks lewat keyboard virtual (`keyboard.request`), suara ke teks (`speech`), buzzer, LED RGB, serta pembacaan sensor gerak, baterai, suhu chip, waktu, tingkat suara mikrofon, dan aliran gelombang mentah mikrofon (`mic`, ring buffer 2 detik; pembacaan semuanya hanya-baca). Satu-satunya jalur ke internet adalah `net` (HTTP/HTTPS lewat ponsel; maksimal 4 permintaan sekaligus, body permintaan ≤ 32 KiB, jawaban ≤ 96 KiB, header sensitif diblokir). Program tidak dapat mengakses Wi-Fi, socket, BLE langsung, filesystem, proses lain, atau GPIO arbitrer.
 - Internet (`net`): selalu periksa `ok` dan `data.success`; permintaan dibatalkan saat aplikasi ditutup; jangan membuat permintaan tiap frame; `max_response` ikut menentukan pemakaian memori Lua.
+- Navigasi laman (`nav`): maksimal 32 laman terdaftar, 12 laman di stack riwayat, nama laman 1 sampai 16 karakter, rantai `on_enter` yang berpindah laman dibatasi 8 tingkat, dan `nav.*` dilarang di dalam `on_leave`. Pelanggaran melempar error dan menghentikan aplikasi.
 - Memory exhaustion atau runtime error mengakhiri aplikasi. Gunakan state lokal kecil dan render layar di `draw()` alih-alih menjalankan loop.
 - Aliran mikrofon (`mic`): satu mikrofon, satu pemilik (keyboard bawaan dan aplikasi saling menolak); sistem menghentikan aliran saat aplikasi meninggalkan layar atau layar mati, dan membuangnya saat aplikasi ditutup. Program yang terlambat membaca kehilangan sampel tertua (lihat `lost`).
 - Suara ke teks (`speech`): `speech` tidak merekam, hanya mengirim audio yang diberikan program (maksimal 256.000 sampel, sekitar 32 detik pada 8 kHz; minimal 0,5 detik) dan menerima teksnya. Satu transkripsi pada satu waktu; transkripsi dibuang otomatis saat program ditutup.
