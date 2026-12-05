@@ -77,7 +77,8 @@
     #simRotate:disabled { opacity:.45; cursor:not-allowed; }
     #simClose kbd { margin-left:6px; padding:1px 5px; font:11px ui-monospace, monospace; color:var(--sub); border:1px solid var(--line); border-radius:4px; }
     /* --w: lebar kolom kiri; mengecil mengikuti tinggi layar (rasio tetap) supaya pad, OLED, dan encoder selalu muat tanpa scroll */
-    .sim-body { --w:max(240px, min(470px, calc((var(--vh) - 160px) / 1.16))); display:grid; grid-template-columns:var(--w) minmax(0,1fr); gap:20px; align-items:start; }
+    .sim-body { --w:max(170px, min(470px, calc((var(--vh) - 200px) / 1.42)));   /* cadangan; ukuran pasnya dihitung ulang oleh fitSim() */
+      display:grid; grid-template-columns:var(--w) minmax(0,1fr); gap:20px; align-items:start; }
     .sim-left { display:flex; flex-direction:column; gap:10px; align-items:stretch; min-width:0; }
     #padStrip { width:100%; height:calc(var(--w) * .26); display:block; touch-action:none; cursor:none; border-radius:10px; }
     .oled-wrap { position:relative; }
@@ -655,6 +656,13 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
 #simOverlay.led-on input[type=range]{accent-color:var(--led)}
 #simOverlay.led-on #simRun:not(:disabled){background-image:linear-gradient(110deg,var(--led),var(--led-2),var(--led));box-shadow:0 0 18px -4px var(--led-a)}
 @media (prefers-reduced-motion:reduce){#simOverlay.led-on #oled{transition:none}}
+
+    /* ===== Simulator muat di tinggi iFrame: lebar kolom kiri (--w) diatur fitSim() dari tinggi nyata area yang tersedia ===== */
+    #simOverlay .sim-left { width:100%; max-width:var(--w); margin-inline:auto; }
+    #simOverlay #padStrip { height:calc(var(--w) * .26); }
+    #simOverlay #knob { width:min(180px, calc(var(--w) * .38)); }
+    #simOverlay .sim-right { max-height:var(--rh, calc(var(--vh) - 130px)); }   /* kolom kanan menyesuaikan tinggi yang sama (scroll di dalam) */
+    @media(max-width:860px) { #simOverlay .sim-right { max-height:none; } }
 </style>
 </head>
 <body>
@@ -1032,8 +1040,11 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     dialog.showModal();
   });
 
-  const confirmClear = message => new Promise(resolve => {
+  const confirmClear = (message, noLabel = "Batal", yesLabel = "Ya, bersihkan", title = "Bersihkan area kerja?") => new Promise(resolve => {
     const dialog = $("clearConfirm");
+    dialog.querySelector("h2").textContent = title;
+    dialog.querySelector('button[value="no"]').textContent = noLabel;
+    dialog.querySelector('button[value="yes"]').textContent = yesLabel;
     $("clearConfirmMessage").textContent = message;
     dialog.returnValue = "";
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), { once: true });
@@ -2101,9 +2112,15 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       status("Mengunggah record ke RTDB…");
       await set(ref(db, `apps/${record.id}`), record);
       status(`Berhasil mengunggah /apps/${record.id}.`);
-      $("form").reset();
-      $("version").value = "1.0.0";
-      editor.setValue(DEFAULT_CODE, -1);
+      if (await confirmClear(`"${record.name}" berhasil diunggah ke /apps/${record.id}. Bersihkan area kerja sekalian? Pilih "Tidak, simpan dulu" kalau masih mau dikembangkan: semua isian dan kode tetap utuh.`, "Tidak, simpan dulu", "Ya, bersihkan", "Unggah berhasil")) {
+        $("form").reset();
+        $("version").value = "1.0.0";
+        $("packageFile").value = "";
+        editor.setValue(DEFAULT_CODE, -1);
+        status(`Berhasil mengunggah /apps/${record.id}. Area kerja dibersihkan.`);
+      } else {
+        status(`Berhasil mengunggah /apps/${record.id}. Area kerja dipertahankan.`);
+      }
     } catch (error) {
       status(`Gagal: ${error.message}`, true);
     } finally {
@@ -4462,11 +4479,34 @@ function __gc() collect(); collect() end
     const ov = $("simOverlay"), openBtn = $("simOpen");
     let isOpen = false, closing = false, ct = 0;
     const bg = () => document.querySelectorAll("body > main, body > aside");
+    // Muatkan LCD + pad sentuh + encoder (kolom kiri) beserta kepala kartu ke dalam tinggi iFrame: lebar kolom (--w) dicari dari tinggi nyata yang tersedia.
+    // Tinggi kolom kiri hampir linier terhadap --w (h = a*w + b), jadi dua pengukuran cukup. Dipanggil saat buka, ganti orientasi, dan ukuran overlay berubah.
+    const fitSim = () => {
+      if (!ov.classList.contains("show")) return;
+      const body = ov.querySelector(".sim-body"), left = ov.querySelector(".sim-left"), card = ov.querySelector(".sim-card"), head = ov.querySelector(".sim-head");
+      if (!body || !left || !card || !head) return;
+      const px = v => parseFloat(v) || 0;
+      const o = getComputedStyle(ov), c = getComputedStyle(card), h = getComputedStyle(head);
+      const avail = ov.clientHeight - px(o.paddingTop) - px(o.paddingBottom);
+      const fixed = px(c.paddingTop) + px(c.paddingBottom) + px(c.borderTopWidth) + px(c.borderBottomWidth) + head.offsetHeight + px(h.marginTop) + px(h.marginBottom);
+      const target = avail - fixed - 4;
+      body.style.setProperty("--rh", Math.max(120, Math.round(target)) + "px");
+      const maxW = Math.max(170, Math.min(470, body.clientWidth || 470)), minW = 170;
+      const measure = w => { body.style.setProperty("--w", w + "px"); return left.offsetHeight; };
+      const w1 = 200, w2 = 400, h1 = measure(w1), h2 = measure(w2);
+      const a = (h2 - h1) / (w2 - w1), b = h1 - a * w1;
+      let w = a > 0 ? (target - b) / a : maxW;
+      w = Math.round(Math.max(minW, Math.min(maxW, w)));
+      body.style.setProperty("--w", w + "px");
+    };
+    let fitRaf = 0;
+    const fitSoon = () => { if (!isOpen) return; cancelAnimationFrame(fitRaf); fitRaf = requestAnimationFrame(() => { if (!isOpen) return; fitSim(); sizeStrip(); }); };
+    if (window.ResizeObserver) new ResizeObserver(fitSoon).observe(ov);
     function openSim() {
       if (isOpen) return; isOpen = true; closing = false; clearTimeout(ct);
       ov.classList.add("show"); ov.setAttribute("aria-hidden", "false"); void ov.offsetWidth; ov.classList.add("in");
       bg().forEach(el => el.setAttribute("inert", "")); document.documentElement.style.overflow = "hidden";
-      sizeStrip(); cancelAnimationFrame(padRaf); padRaf = requestAnimationFrame(padLoop); $("simClose").focus({ preventScroll: true });
+      fitSim(); sizeStrip(); cancelAnimationFrame(padRaf); padRaf = requestAnimationFrame(padLoop); $("simClose").focus({ preventScroll: true });
     }
     function closeSim() {
       if (!isOpen || closing) return; closing = true; stop(); resetInput(); act = null; setPads([false, false, false, false]); trail = []; ov.classList.remove("in");
@@ -4478,8 +4518,8 @@ function __gc() collect(); collect() end
     openBtn.addEventListener("click", openSim);
     $("simClose").addEventListener("click", closeSim);
     document.addEventListener("keydown", e => { if (isOpen && e.key === "Escape") { e.preventDefault(); closeSim(); } });
-    window.addEventListener("resize", () => { if (isOpen) sizeStrip(); });
-    window.addEventListener("orientationchange", () => setTimeout(() => { if (isOpen) sizeStrip(); }, 200));
+    window.addEventListener("resize", () => { if (isOpen) { fitSim(); sizeStrip(); } });
+    window.addEventListener("orientationchange", () => setTimeout(() => { if (isOpen) { fitSim(); sizeStrip(); } }, 200));
     $("simTheme").addEventListener("change", () => { setTheme(+$("simTheme").value); if (!running) idle(); });
     $("simRun").addEventListener("click", run);
     $("simStop").addEventListener("click", () => { if (!active) return; stop(); say("■ Dihentikan."); });
@@ -4491,6 +4531,7 @@ function __gc() collect(); collect() end
       portrait = !!p; LW = portrait ? 240 : 320; LH = portrait ? 320 : 240; NAVT = LH - NAVH; AH = NAVT - TOP; gW = LW; gBuf = rgbBuf;
       oled.width = LW; oled.height = LH; img = portrait ? imgP : imgL;
       $("oledWrap").classList.toggle("port", portrait);
+      if (isOpen) { fitSim(); sizeStrip(); }   // bentuk kanvas berubah (potret/landscape) -> hitung ulang ukuran kolom kiri
       if (persist) { savedPortrait = portrait; try { localStorage.setItem("vynSimOri", portrait ? "1" : "0"); } catch (e) {} }   // putar sementara (permintaan aplikasi): pilihan tersimpan tidak disentuh
     };
     // Animasi putar (rotateService): tampilan diputar 90 derajat, lalu layout baru muncul dengan pemudaran singkat. Aplikasi menggambar ulang & menerima on_resize.
@@ -5311,9 +5352,15 @@ function __gc() collect(); collect() end
       fStatus("Mengunggah record ke RTDB…");
       await set(ref(db, `watchfaces/${record.id}`), record);
       fStatus(`Berhasil mengunggah /watchfaces/${record.id}.`);
-      $("fForm").reset();
-      $("fVersion").value = "1.0.0";
-      fEditor.setValue(FACE_DEFAULT, -1);
+      if (await confirmClear(`Watch face "${record.name}" berhasil diunggah ke /watchfaces/${record.id}. Bersihkan area kerja sekalian? Pilih "Tidak, simpan dulu" kalau masih mau dikembangkan: semua isian dan DSL tetap utuh.`, "Tidak, simpan dulu", "Ya, bersihkan", "Unggah berhasil")) {
+        $("fForm").reset();
+        $("fVersion").value = "1.0.0";
+        $("fPackage").value = "";
+        fEditor.setValue(FACE_DEFAULT, -1);
+        fStatus(`Berhasil mengunggah /watchfaces/${record.id}. Area kerja dibersihkan.`);
+      } else {
+        fStatus(`Berhasil mengunggah /watchfaces/${record.id}. Area kerja dipertahankan.`);
+      }
     } catch (error) {
       fStatus(`Gagal: ${error.message}`, true);
     } finally {
