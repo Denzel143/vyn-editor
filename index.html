@@ -773,8 +773,8 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
 #gdZones.show { display:block; }
 #gdZones i { position:absolute; left:0; right:0; height:50%; display:grid; place-items:center; font:600 13px system-ui; font-style:normal; color:var(--accent); border:2px dashed transparent; border-radius:18px; background:transparent; opacity:.0; transition:opacity .12s, background .12s; }
 #gdZones i[data-z="top"] { top:0; } #gdZones i[data-z="bottom"] { bottom:0; }
-#gdZones.show i { opacity:.55; border-color:var(--accent); }
-#gdZones[data-hot="top"] i[data-z="top"], #gdZones[data-hot="bottom"] i[data-z="bottom"] { opacity:1; background:rgba(84,215,201,.16); }
+#gdZones.show i { opacity:0; }
+#gdZones[data-hot="top"] i[data-z="top"], #gdZones[data-hot="bottom"] i[data-z="bottom"] { opacity:1; border-color:var(--accent); background:rgba(84,215,201,.16); }
 
 /* overlay simulator/preview tetap sama; topbar tetap di atasnya agar tombol toggle bisa dipencet lagi */
 @media (min-width:851px) {
@@ -794,6 +794,26 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   #dbPanel { height:min(70dvh, 560px); }
 }
 
+
+/* ===== Perbaikan evaluasi ===== */
+/* overlay (AI Agent/Simulator/Preview) tidak boleh menembus topbar: tinggi kartu dikurangi tinggi topbar */
+@media (min-width:851px) {
+  #simOverlay .sim-card, #fvOverlay .sim-card, #agOverlay .sim-card { max-height:calc(var(--vh) - var(--tbh, 56px) - 24px); }
+}
+/* editor visual: kanvas di atas (lebih kecil), tab, lalu HANYA area panel di bawah tab yang scroll */
+#edPane #vSec:not([hidden]) { overflow:auto; }
+#edPane #vSec:not([hidden]) { align-items:stretch; }
+#edPane #vSec #vPal, #edPane #vSec .vcols { order:10; }
+#edPane #vSec #vCv { width:min(100%, calc(27dvh * 148 / 84)); }
+#edPane #vSec .vopts .vx { display:none; }
+#edPane #vSec #vPal, #edPane #vSec .vcols { flex:1 1 0; min-height:150px; overflow:auto; overscroll-behavior:contain; align-content:start; margin:0; }
+#edPane #vSec #vPal { grid-template-columns:repeat(auto-fill, minmax(96px,1fr)); }
+#edPane #vSec .vp { width:auto; padding:6px; }
+#edPane #vSec .vth { height:40px; }
+#edPane #vSec #vLayers, #edPane #vSec #vInsp { max-height:none; overflow:visible; }
+#edPane #vSec .vptabs button.vpt { background:transparent; background-image:none; box-shadow:none; color:var(--sub); transform:none; }
+#edPane #vSec .vptabs button.vpt::after { display:none; }
+#edPane #vSec .vptabs button.vpt.on { background:var(--accent); color:#111214; }
 </style>
 </head>
 <header id="topbar">
@@ -854,7 +874,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
             <label><input type="checkbox" id="vDot" checked> Pixel style<span class="vx"> OLED</span></label>
           </div>
           <div class="fctl vinfo"><span id="vCnt"></span><span id="vPos"></span><span id="vNote" style="color:#e8c15a"></span></div>
-          <div class="vptabs" role="tablist"><button type="button" data-p="pal" class="on">Elements</button><button type="button" data-p="insp">Properties</button><button type="button" data-p="ls">Layers</button></div>
+          <div class="vptabs" role="tablist"><button type="button" data-p="pal" class="vpt on">Elements</button><button type="button" data-p="insp" class="vpt">Properties</button><button type="button" data-p="ls" class="vpt">Layers</button></div>
           <div class="vcols">
             <div><h3>Layers</h3><ul id="vLayers"></ul></div>
             <div><h3>Properties</h3><div id="vInsp"></div></div>
@@ -6472,7 +6492,7 @@ function __gc() collect(); collect() end
 </script>
 
 <div id="gdWin" role="dialog" aria-label="Guide">
-  <div id="gdBar" title="Drag to move. Drop on the top or bottom half of the right panel to dock.">
+  <div id="gdBar" title="Drag to move. Drag to move. Drop on the top edge or the middle line of the right panel to dock.">
     <div id="gdTabs" role="tablist" aria-label="Guide type"><button type="button" class="gt on" data-g="lua" role="tab">Lua</button><button type="button" class="gt" data-g="face" role="tab">Watchface</button></div>
     <span class="gsp"></span>
     <button type="button" class="gb" id="gdDock" title="Dock to right panel" aria-label="Dock to right panel">&#8690;</button>
@@ -6566,7 +6586,7 @@ function __gc() collect(); collect() end
     const FILES = { lua: "LUA-PROGRAMMING-GUIDE.md", face: "WATCHFACE-DSL-GUIDE.md" }, KEY = "vwc:v1:guide";
     const st = { open: false, dock: null, side: "bottom", type: "lua", manual: false, min: false, g: null };
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && typeof s === "object") {
-      if (s.dock === "top" || s.dock === "bottom") st.dock = st.side = s.dock; st.type = s.type === "face" ? "face" : "lua"; st.manual = !!s.manual;
+      if (s.dock === "top" || s.dock === "bottom") st.dock = st.side = s.dock; st.type = s.type === "face" ? "face" : "lua"; st.manual = !!s.manual && st.type !== (isFace() ? "face" : "lua");
       if (s.g && isFinite(s.g.w) && isFinite(s.g.h)) st.g = { x: +s.g.x || 0, y: +s.g.y || 0, w: +s.g.w, h: +s.g.h };
     } } catch {}
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ dock: st.dock, type: st.type, manual: st.manual, g: st.g })); } catch {} };
@@ -6662,10 +6682,14 @@ function __gc() collect(); collect() end
       st.min = !st.min; g.x = right - (st.min ? MIN_BAR_W : g.w); render();
     });
     win.querySelectorAll("#gdTabs .gt").forEach(b => b.addEventListener("click", () => {
-      scrolls[st.type] = body.scrollTop; st.type = b.dataset.g; st.manual = true; render(); show(); save();
+      scrolls[st.type] = body.scrollTop; st.type = b.dataset.g; st.manual = st.type !== (isFace() ? "face" : "lua"); render(); show(); save();
     }));
     // --- drag the title bar: move, dock into right panel, or pull out of it ---
-    const zoneAt = (x, y) => { if (narrow.matches) return null; const r = rc.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null; return y < r.top + r.height / 2 ? "top" : "bottom"; };
+    const zoneAt = (x, y) => {   // hanya garis tepi atas (-> dock atas) dan garis tengah (-> dock bawah)
+      if (narrow.matches) return null; const r = rc.getBoundingClientRect(); if (x < r.left || x > r.right) return null;
+      const B = 24, mid = r.top + r.height / 2;
+      if (y >= r.top - B && y <= r.top + B) return "top"; if (Math.abs(y - mid) <= B) return "bottom"; return null;
+    };
     let drag = null, zone = null;
     function mv(e) {
       if (!drag) return;
@@ -6675,7 +6699,7 @@ function __gc() collect(); collect() end
         st.g.x = e.clientX - st.g.w / 2; st.g.y = e.clientY - 18; apply();
         drag = { px: e.clientX, py: e.clientY, x: st.g.x, y: st.g.y, docked: false };
       } else { st.g.x = drag.x + e.clientX - drag.px; st.g.y = drag.y + e.clientY - drag.py; apply(); }
-      zone = zoneAt(e.clientX, e.clientY); const rr = rc.getBoundingClientRect(); Object.assign(zones.style, { left: rr.left + "px", top: rr.top + "px", width: rr.width + "px", height: rr.height + "px" }); zones.classList.toggle("show", !narrow.matches); zones.dataset.hot = zone || "";
+      zone = zoneAt(e.clientX, e.clientY); const rr = rc.getBoundingClientRect(); Object.assign(zones.style, { left: rr.left + "px", top: rr.top + "px", width: rr.width + "px", height: rr.height + "px" }); zones.classList.toggle("show", !!zone); zones.dataset.hot = zone || "";
     }
     function up() {
       removeEventListener("pointermove", mv); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
@@ -6707,7 +6731,7 @@ function __gc() collect(); collect() end
     addEventListener("resize", () => { if (st.open && !win.classList.contains("docked")) apply(); });
     narrow.addEventListener("change", render);
     render();
-    return { onMode(m) { if (!st.manual) { st.type = m; if (st.open) { render(); show(); } } } };
+    return { onMode(m) { if (st.type === m) st.manual = false; if (!st.manual) { st.type = m; if (st.open) { render(); show(); } } } };
   })();
   syncMode();
 })();
