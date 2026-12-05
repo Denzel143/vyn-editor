@@ -735,22 +735,22 @@ html body { display:flex; flex-direction:column; max-width:none; margin:0; paddi
 #edPane #vSec #vCv { width:min(100%, calc(40dvh * 148 / 84)); max-width:100%; height:auto; aspect-ratio:148 / 84; align-self:center; touch-action:none; flex:none; }
 #edPane #vSec .vtool .vbtn { flex:1 1 auto; padding:6px 8px; font-size:12px; }
 #edPane #vSec .vinfo { font-size:11px; }
-#edPane #vSec .vptabs { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding:3px; background:#17181b; border:1px solid var(--line); border-radius:10px; flex:none; }
+#edPane #vSec .vptabs { display:grid; grid-template-columns:repeat(2,1fr); gap:4px; padding:3px; background:#17181b; border:1px solid var(--line); border-radius:10px; flex:none; }
 #edPane #vSec .vptabs button { margin:0; padding:7px 4px; font-size:12px; color:var(--sub); background:transparent; border-radius:7px; }
 #edPane #vSec .vptabs button.on { color:#111214; background:var(--accent); }
 #edPane #vSec #vPal { display:grid; grid-template-columns:repeat(auto-fill, minmax(84px,1fr)); gap:6px; align-content:start; max-height:none; overflow:visible; }
 #edPane #vSec .vp { width:auto; padding:5px 4px; }
 #edPane #vSec .vth { height:34px; }
 #edPane #vSec .vth canvas { object-fit:contain; max-width:100%; max-height:100%; }
-#edPane #vSec .vcols { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin:0; }
+#edPane #vSec .vcols { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:12px; margin:0; }
 #edPane #vSec .vcols > div { display:flex; flex-direction:column; min-height:0; }
-#edPane #vSec .vcols h3 { display:none; }
+#edPane #vSec .vcols h3 { display:block; margin:0 0 6px; font-size:12px; color:var(--sub); font-weight:600; }
+#edPane #vSec .vcols > div { grid-area:auto; min-width:0; }
+#edPane #vSec .vcols > div:last-child { order:-1; }   /* Properties kiri, Layers kanan */
 #edPane #vSec .vgrid { grid-template-columns:minmax(0,.9fr) minmax(0,1fr); gap:5px 8px; }
 #edPane #vSec .vgrid input, #edPane #vSec .vgrid select { min-width:0; }
 #edPane #vSec[data-ptab="pal"] .vcols { display:none; }
 #edPane #vSec:not([data-ptab="pal"]) #vPal { display:none; }
-#edPane #vSec[data-ptab="ls"] .vcols > div:last-child { display:none; }
-#edPane #vSec[data-ptab="insp"] .vcols > div:first-child { display:none; }
 
 /* ===== Database: kartu yang muncul dari tombol (hover / klik) ===== */
 #dbPanel { position:fixed; left:auto; right:auto; top:0; z-index:64; width:min(360px, calc(100vw - 16px)); height:min(560px, calc(100dvh - var(--tbh, 56px) - 20px)); flex-shrink:1;
@@ -874,7 +874,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
             <label><input type="checkbox" id="vDot" checked> Pixel style<span class="vx"> OLED</span></label>
           </div>
           <div class="fctl vinfo"><span id="vCnt"></span><span id="vPos"></span><span id="vNote" style="color:#e8c15a"></span></div>
-          <div class="vptabs" role="tablist"><button type="button" data-p="pal" class="vpt on">Elements</button><button type="button" data-p="insp" class="vpt">Properties</button><button type="button" data-p="ls" class="vpt">Layers</button></div>
+          <div class="vptabs" role="tablist"><button type="button" data-p="pal" class="vpt on">Elements</button><button type="button" data-p="insp" class="vpt">Properties &amp; Layers</button></div>
           <div class="vcols">
             <div><h3>Layers</h3><ul id="vLayers"></ul></div>
             <div><h3>Properties</h3><div id="vInsp"></div></div>
