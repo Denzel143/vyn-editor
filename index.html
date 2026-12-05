@@ -672,13 +672,13 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
     #gdBar.drag { cursor:grabbing; }
     #gdBar b { flex:1; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     #gdWin .gb { margin:0; padding:4px 10px; font-size:13px; line-height:1.2; color:var(--text); background:#34363b; }
-    #gdBody { flex:1; min-height:0; overflow:auto; padding:12px 16px 20px; font-size:13px; line-height:1.65; overscroll-behavior:contain; }
+    #gdBody { flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; padding:12px 16px 20px; font-size:13px; line-height:1.65; overscroll-behavior:contain; }
     #gdBody h1,#gdBody h2,#gdBody h3,#gdBody h4 { margin:18px 0 8px; line-height:1.3; } #gdBody h1 { font-size:20px; } #gdBody h2 { font-size:17px; } #gdBody h3 { font-size:15px; } #gdBody h4 { font-size:13px; }
     #gdBody p { margin:0 0 10px; color:var(--text); } #gdBody ul, #gdBody ol { margin:0 0 10px; padding-left:22px; }
     #gdBody code { padding:1px 5px; font:12px ui-monospace, monospace; background:#17181b; border-radius:4px; color:var(--accent); }
     #gdBody pre { margin:0 0 12px; padding:10px 12px; overflow:auto; background:#0d1215; border:1px solid var(--line); border-radius:8px; }
     #gdBody pre code { padding:0; background:none; color:var(--text); white-space:pre; }
-    #gdBody table { border-collapse:collapse; margin:0 0 12px; display:block; overflow:auto; } #gdBody th, #gdBody td { padding:5px 9px; border:1px solid var(--line); text-align:left; vertical-align:top; } #gdBody th { background:#17181b; }
+    #gdBody .tw { margin:0 0 12px; max-width:100%; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; -webkit-overflow-scrolling:touch; } #gdBody table { border-collapse:collapse; margin:0; display:table; width:max-content; } #gdBody th, #gdBody td { padding:5px 9px; border:1px solid var(--line); text-align:left; vertical-align:top; white-space:nowrap; } #gdBody th { background:#17181b; }
     #gdBody blockquote { margin:0 0 10px; padding:2px 12px; border-left:3px solid var(--accent); color:var(--sub); } #gdBody hr { border:0; border-top:1px solid var(--line); margin:16px 0; } #gdBody a { color:var(--accent); }
     /* pencarian teks di Guide */
     #gdSearch { display:flex; align-items:center; gap:6px; flex:none; padding:6px 8px; background:#17181b; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
@@ -6749,7 +6749,7 @@ function __gc() collect(); collect() end
       if (/^\|/.test(l) && /^\|?\s*:?-{2,}/.test(L[i + 1] || "")) {
         const hd = cells(l); i += 2; let rows = "";
         while (i < L.length && /^\|/.test(L[i])) rows += "<tr>" + cells(L[i++]).map(c => `<td>${inl(c)}</td>`).join("") + "</tr>";
-        h += "<table><thead><tr>" + hd.map(c => `<th>${inl(c)}</th>`).join("") + "</tr></thead><tbody>" + rows + "</tbody></table>"; continue;
+        h += '<div class="tw"><table><thead><tr>' + hd.map(c => `<th>${inl(c)}</th>`).join("") + "</tr></thead><tbody>" + rows + "</tbody></table></div>"; continue;
       }
       if (/^\s*([-*]|\d+\.)\s+/.test(l)) {
         const ord = /^\s*\d+\./.test(l); let items = "";
@@ -6783,7 +6783,7 @@ function __gc() collect(); collect() end
       function reveal(m) {
         const br = body.getBoundingClientRect(), mr = m.getBoundingClientRect();
         body.scrollTop += (mr.top - br.top) - (body.clientHeight - mr.height) / 2;
-        const sc = m.closest("pre, table");   // kecocokan di blok kode/tabel yang bisa scroll mendatar
+        const sc = m.closest("pre, .tw");   // kecocokan di blok kode/tabel yang bisa scroll mendatar
         if (sc && sc !== body && sc.scrollWidth > sc.clientWidth) {
           const sr = sc.getBoundingClientRect(), r2 = m.getBoundingClientRect();
           if (r2.left < sr.left || r2.right > sr.right) sc.scrollLeft += (r2.left - sr.left) - (sc.clientWidth - r2.width) / 2;
