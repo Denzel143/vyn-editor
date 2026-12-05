@@ -1163,16 +1163,16 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       imu:    { angle: "", accel: "" },
       device: { battery: "", temperature: "", time: "" },
       rgb:    { set: "nnn", auto: "" },
-      mic:    { level: "" },
+      mic:    { level: "", start: "", stop: "", read: "|ns", state: "", unpack: "s|nn", pack: "", available: "" },   // mic.pack(tabel) dicek khusus di checkApiCall
       keyboard: { request: "s" },
-      speech: { start: "", stop: "", cancel: "", state: "", poll: "", online: "", available: "", ascii: "s" },   // speech.start([opts][, callback]) dicek khusus di checkApiCall
+      speech: { transcribe: "", cancel: "", state: "", poll: "", online: "", available: "", ascii: "s" },   // speech.transcribe(audio [, opsi] [, callback]) dicek khusus di checkApiCall
       net:    { request: "", get: "", head: "", delete: "", post: "", put: "", patch: "", poll: "n", cancel: "n", pending: "", online: "",
                 urlencode: "s", base64: "s", unbase64: "s", basic_auth: "s|s" },   // request/get/head/delete/post/put/patch dicek khusus di checkApiCall
       vyn:    { request: "s", has: "s", list: "", version: null },
       app:    { id: null, name: null, keep_alive: "" }
     };
     // Device API v2: nama resource sama dengan skema src/vyn_api.cpp
-    // Hanya resource yang bisa diminta lewat vyn.request. "net.http" dan "speech.transcribe" bukan resource request: cukup vyn.has() / vyn.list(), pakai tabel net / speech.
+    // Hanya resource yang bisa diminta lewat vyn.request. "net.http", "speech.transcribe" dan "mic.stream" bukan resource request: cukup vyn.has() / vyn.list(), pakai tabel net / speech / mic.
     const VYN_RES = set("device.info system.uptime system.time system.temperature power.battery motion.orientation motion.accel audio.level input.pad input.switch indicator.rgb audio.tone input.touch display.orientation");
     const LIBS = {
       string: set("byte char find format gmatch gsub len lower match rep reverse sub upper pack packsize unpack"),
@@ -1389,9 +1389,21 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
           }
           return;
         }
-        if (name === "speech.start") {   // speech.start([{language=...}] [, callback]): tabel opsi dan/atau fungsi callback
-          if (args.length > 2) add("warning", t.line, t.col, "speech.start hanya memakai 2 argumen (opsi, callback); sisanya diabaikan");
-          args.forEach((a, i) => { if (a && (a.kind === "num" || a.kind === "str")) add("error", a.line || t.line, a.col || t.col, `argumen ke-${i + 1} speech.start harus tabel opsi atau fungsi callback`); });
+        if (name === "speech.transcribe") {   // speech.transcribe(audio [, opsi] [, callback]): audio = string biner ATAU tabel string; opsi = tabel; callback = fungsi
+          if (!args.length) { add("error", t.line, t.col, "speech.transcribe membutuhkan audio (string biner atau tabel potongan string)"); return; }
+          if (args.length > 3) add("warning", t.line, t.col, "speech.transcribe hanya memakai 3 argumen (audio, opsi, callback); sisanya diabaikan");
+          const a1 = args[0];
+          if (a1.kind === "num" || a1.kind === "func" || a1.kind === "lit") add("error", a1.line || t.line, a1.col || t.col, "argumen ke-1 speech.transcribe harus string audio atau tabel potongan string (mis. hasil mic.read)");
+          args.slice(1, 3).forEach((a, i) => {
+            if (a && (a.kind === "num" || a.kind === "str" || (a.kind === "lit" && a.value !== "nil")))
+              add("error", a.line || t.line, a.col || t.col, `argumen ke-${i + 2} speech.transcribe harus ${i === 0 ? "tabel opsi atau fungsi callback" : "fungsi callback"}`);
+          });
+          return;
+        }
+        if (name === "mic.pack") {   // mic.pack(tabel angka) -> string pcm16 (maks 8192 sampel)
+          if (args.length !== 1) add("error", t.line, t.col, "mic.pack membutuhkan tepat 1 argumen (tabel angka)");
+          const a = args[0];
+          if (a && (a.kind === "num" || a.kind === "str" || a.kind === "func" || a.kind === "lit")) add("error", a.line || t.line, a.col || t.col, "argumen ke-1 mic.pack harus tabel angka");
           return;
         }
         if (/^net\.(request|get|head|delete|post|put|patch)$/.test(name)) {   // net.request(opsi|url [, cb]) | net.get/head/delete(url [, opsi [, cb]]) | net.post/put/patch(url, body|form [, opsi [, cb]])
@@ -2126,7 +2138,7 @@ storage = {
 -- ===== LAPISAN 2: broker Device API (skema IDENTIK dengan src/vyn_api.cpp) =====
 -- ===== LAPISAN 1: HAL simulator = fungsi host H.* (nilai dari slider/kontrol simulator); hanya broker yang memanggilnya =====
 local ipairs, pairs, error, tsort, huge = ipairs, pairs, error, table.sort, math.huge   -- salinan lokal: program tidak bisa merusak broker dengan menimpa global
-local VER, RES, floor = 5, {}, math.floor
+local VER, RES, floor = 6, {}, math.floor
 local spack, sunpack = string.pack, string.unpack
 local function f32(x) return (sunpack("<f", spack("<f", x))) end   -- nilai float firmware = float32
 -- field: {nama, tipe, min, max}; param: {nama, tipe, min, max, wajib}
@@ -2237,53 +2249,144 @@ local function request(name, params)
   return env
 end
 vyn = { version = VER, request = request,
-  has = function(n) return type(n) == "string" and (RES[n] ~= nil or n == "net.http" or (n == "speech.transcribe" and H.spavail())) end,
-  list = function() local t = {}; for k in pairs(RES) do t[#t + 1] = k end; t[#t + 1] = "net.http"; if H.spavail() then t[#t + 1] = "speech.transcribe" end; tsort(t); return t end }
+  has = function(n) return type(n) == "string" and (RES[n] ~= nil or n == "net.http" or (n == "speech.transcribe" and H.spavail()) or (n == "mic.stream" and H.micavail())) end,
+  list = function() local t = {}; for k in pairs(RES) do t[#t + 1] = k end; t[#t + 1] = "net.http"; if H.spavail() then t[#t + 1] = "speech.transcribe" end; if H.micavail() then t[#t + 1] = "mic.stream" end; tsort(t); return t end }
 
--- ===== SPEECH (speech.transcribe): suara -> teks. Sistem SELALU buffer dulu lalu kirim setelah rekaman berhenti; aplikasi tidak bisa memilih streaming. =====
--- Simulator memakai Web Speech API browser sebagai mesin (di perangkat: Whisper Small Q5_1 offline di Native). Bentuk event & galat IDENTIK dengan app_lua.cpp.
+-- ===== MIC (mic.*) + SPEECH (speech.transcribe) : API 6 =====
+-- mic.* = ALIRAN gelombang mentah (int16 LE, mono, 8000 Hz), BUKAN rekaman, tanpa hubungan dengan STT. speech.transcribe(audio, opsi) hanya MENGIRIM audio
+-- apa pun (hasil mic.read, berkas unduhan, olahan sendiri) ke Native (Whisper offline di ponsel) dan menerima teksnya. Validasi, batas, dan galat IDENTIK dengan
+-- vyn_api.cpp (vynSpeechStart, vynMic*) + app_lua.cpp (speechTranscribe, mic*). Mesin wasmoon tidak bisa melewatkan byte biner (NUL) ke JS: byte dikirim sebagai heksadesimal.
+do
 local SEP = "\\31"
+local srep, schar, sgsub, sfm, tcat, tpack, tunpack, pcall, sunp, spk = string.rep, string.char, string.gsub, string.format, table.concat, table.pack, table.unpack, pcall, string.unpack, string.pack
+local B2H, H2B = {}, {}
+for i = 0, 255 do local c, h = schar(i), sfm("%02x", i); B2H[c] = h; H2B[h] = c end
+local function tohex(s) return (sgsub(s, ".", B2H)) end
+local function frhex(h) return (sgsub(h, "%x%x", H2B)) end
 local function spsplit(s) local t = {}; for p in (s .. SEP):gmatch("(.-)" .. SEP) do t[#t + 1] = p end; return t end
 local function spenv(ev, ok) return { event = ev, ok = ok, resource = "speech.transcribe", ts = H.millis() } end
-local SPMSG = { size_limit = "Recording was stopped by the system because it reached the maximum audio size (250 KB, about 32 seconds). What was recorded so far is being transcribed.",
-  memory_full = "Recording was stopped by the system because device memory is full. What was recorded so far is being transcribed.",
-  app_suspended = "Recording was stopped by the system because the app left the screen. What was recorded so far is being transcribed; the result arrives when the app is back.",
-  requested = "Recording stopped." }
+local function spfail(ev, stage, code, msg) local e = spenv(ev, false); e.error = code; e.stage = stage; e.detail = msg; return e end
 local function spevent()
   local r = H.spnext(); if r == nil then return nil end
   local f = spsplit(r); local ty = f[1]
-  if ty == "stopped" then local e = spenv("stopped", true); e.by = f[2]; e.reason = f[3]; e.message = SPMSG[f[3]]; e.duration_ms = tonumber(f[4]); return e
-  elseif ty == "progress" then local e = spenv("progress", true); e.stage = f[2]
-    if f[2] == "sending" then local i = spsplit(H.spinfo()); e.progress = (i[1] == "processing" and i[2] == "sending") and tonumber(i[6]) or 100 end   -- persen terkini; tahap kirim sudah lewat = 100 (pushSpeechEvent)
+  if ty == "progress" then local e = spenv("progress", true); e.stage = f[2]
+    if f[2] == "sending" then local i = spsplit(H.spinfo()); e.progress = (i[1] == "processing" and i[2] == "sending") and tonumber(i[3]) or 100 end   -- persen terkini; tahap kirim sudah lewat = 100 (pushSpeechEvent)
     return e
-  elseif f[2] == "1" then local e = spenv("result", true); e.data = { text = f[3], lang = f[4], duration_ms = tonumber(f[5]), elapsed_ms = tonumber(f[6]), truncated = false }; return e
-  else local e = spenv("result", false); e.error = f[3]; e.stage = f[4]; e.detail = f[5]; return e end
+  elseif f[2] == "1" then local e = spenv("result", true); e.data = { text = f[3], lang = f[4], duration_ms = tonumber(f[5]), elapsed_ms = tonumber(f[6]), truncated = f[7] == "1" }; return e
+  else return spfail("result", f[4], f[3], f[5]) end
 end
+
+-- wavParse() vyn_api.cpp: RIFF/WAVE mono, PCM 16 bit ATAU u-law 8 bit. Berhasil: format, laju, data. Gagal: nil, alasan.
+local function wavparse(p)
+  local n = #p
+  if n < 12 or p:sub(1, 4) ~= "RIFF" or p:sub(9, 12) ~= "WAVE" then return nil, "audio is not a RIFF/WAVE file" end
+  local haveFmt, fmt, rate = false, nil, 0
+  local pos = 13
+  while pos + 7 <= n do
+    local id, sz, body = p:sub(pos, pos + 3), sunp("<I4", p, pos + 4), pos + 8
+    if id == "fmt " then
+      if sz < 16 or body + 15 > n then return nil, "wav has a damaged fmt chunk" end
+      local tag, ch = sunp("<I2I2", p, body)
+      rate = sunp("<I4", p, body + 4)
+      local bits = sunp("<I2", p, body + 14)
+      if ch ~= 1 then return nil, "wav must be mono" end
+      if (tag == 1 or tag == 0xFFFE) and bits == 16 then fmt = "pcm16"
+      elseif tag == 7 and bits == 8 then fmt = "ulaw"
+      else return nil, "wav must be 16-bit PCM or 8-bit u-law" end
+      haveFmt = true
+    elseif id == "data" then
+      if not haveFmt then return nil, "wav has no fmt chunk before the data chunk" end
+      local avail = n - body + 1
+      local len = (sz == 0 or sz > avail) and avail or sz   -- ukuran 0 / terlalu besar = berkas hasil streaming: pakai sisanya
+      return fmt, rate, p:sub(body, body + len - 1)
+    end
+    local adv = 8 + sz + (sz & 1)
+    if adv > n - (pos - 1) then break end
+    pos = pos + adv
+  end
+  return nil, "wav has no data chunk"
+end
+
+local FORMATS = { pcm16 = true, ulaw = true, wav = true }
 local spcb = nil
+local function transcribe(audio, a, b)
+  local chunks = type(audio) == "table"
+  if not chunks and type(audio) ~= "string" then error("speech.transcribe: argument #1 must be an audio string or a table of strings", 2) end
+  local opts, cb
+  if type(a) == "table" then
+    opts = a
+    if type(b) == "function" then cb = b elseif b ~= nil then error("speech.transcribe: argument #3 must be a callback function", 2) end
+  elseif type(a) == "function" then cb = a
+  elseif a ~= nil then error("speech.transcribe: expected an options table and/or a callback after the audio", 2) end
+  local language, fmt, rate, normalize = "auto", nil, 0, true
+  if opts then
+    if opts.language ~= nil then
+      if type(opts.language) ~= "string" then error("speech.transcribe: 'language' must be a string", 2) end
+      language = opts.language
+    end
+    if opts.format ~= nil then
+      if type(opts.format) ~= "string" then error("speech.transcribe: 'format' must be a string", 2) end
+      if not FORMATS[opts.format] then error([[speech.transcribe: 'format' must be "pcm16", "ulaw" or "wav"]], 2) end
+      fmt = opts.format
+    end
+    if opts.rate ~= nil then
+      if type(opts.rate) ~= "number" then error("speech.transcribe: 'rate' must be a number", 2) end
+      if opts.rate < 1 or opts.rate > 1000000 then error("speech.transcribe: 'rate' must be 3000..16000", 2) end
+      rate = floor(opts.rate)
+    end
+    if opts.normalize ~= nil then
+      if type(opts.normalize) ~= "boolean" then error("speech.transcribe: 'normalize' must be a boolean", 2) end
+      normalize = opts.normalize
+    end
+  end
+  local data
+  if chunks then
+    local cnt = #audio
+    if cnt == 0 or cnt > 4096 then error("speech.transcribe: the chunk table must hold 1..4096 strings", 2) end
+    local total = 0
+    for k = 1, cnt do
+      local c = audio[k]
+      if type(c) ~= "string" then error(sfm("speech.transcribe: chunk #%d is not a string", k), 2) end
+      total = total + #c
+      if total > 1048576 then error("speech.transcribe: audio is too large", 2) end
+    end
+    data = tcat(audio)
+  else data = audio end
+  if not fmt then fmt = (#data >= 12 and data:sub(1, 4) == "RIFF" and data:sub(9, 12) == "WAVE") and "wav" or "pcm16" end
+
+  -- vynSpeechStart (broker): validasi + buka WAV; provider hanya melihat PCM16 / u-law mentah
+  local function bad(code, msg) return nil, spfail("start", "app", code, msg) end
+  if not (language == "auto" or (#language >= 2 and #language <= 3 and not language:find("[^a-z]"))) then return bad("bad_request", [[language must be "auto" or a 2-3 letter code such as "id" or "en"]]) end
+  if #data == 0 then return bad("bad_request", "audio is empty") end
+  if rate == 0 then rate = 8000 end
+  if fmt == "wav" then
+    local f2, r2, d2 = wavparse(data)
+    if not f2 then return bad("bad_request", r2) end
+    fmt, rate, data = f2, r2, d2
+    if #data == 0 then return bad("bad_request", "wav contains no audio") end
+  end
+  if fmt == "pcm16" and #data % 2 == 1 then return bad("bad_request", "pcm16 audio must have an even number of bytes") end
+  if rate < 3000 or rate > 16000 then return bad("bad_request", "rate must be 3000..16000 Hz") end
+  local samples = fmt == "pcm16" and #data // 2 or #data
+  if samples > 256000 then return bad("too_long", "audio is longer than 256000 samples (250 KB once sent to the phone)") end
+  if samples < rate // 2 then return bad("too_short", "Audio too short (minimum 0.5 second)") end
+
+  local r = H.spstart(language, fmt, rate, normalize, tohex(data))   -- provider HAL: "" = mulai | kode, tahap, pesan
+  if r ~= "" then local f = spsplit(r); return nil, spfail("start", f[2], f[1], f[3]) end
+  spcb = cb   -- speechDropCb() + simpan callback baru
+  return true
+end
+
 speech = {
+  transcribe = transcribe,
   available = function() return H.spavail() end,
   online = function() return H.spavail() and H.nonline() end,
-  start = function(a, b)
-    local opts, cb
-    if type(a) == "table" then opts = a; if type(b) == "function" then cb = b elseif b ~= nil then error("speech.start: argument #2 must be a callback function", 2) end
-    elseif type(a) == "function" then cb = a
-    elseif a ~= nil then error("speech.start: expected an options table and/or a callback", 2) end
-    local lang = "auto"
-    if opts and opts.language ~= nil then
-      if type(opts.language) ~= "string" then error("speech.start: 'language' must be a string", 2) end
-      lang = opts.language
-    end
-    local r = H.spstart(lang)
-    if r ~= "" then local f = spsplit(r); local e = spenv("start", false); e.error = f[1]; e.stage = f[2]; e.detail = f[3]; return nil, e end
-    spcb = cb
-    return true
-  end,
-  stop = function() return H.spstop() end,
   cancel = function() H.spcancel(); spcb = nil; return true end,
   state = function()
-    local f = spsplit(H.spinfo()); local el, mx = tonumber(f[3]), tonumber(f[4])
-    return { state = f[1], stage = (f[2] ~= "" and f[2] or nil), elapsed_ms = el, max_ms = mx, remaining_ms = (mx > el) and (mx - el) or 0,
-             level = tonumber(f[5]), progress = tonumber(f[6]), pending = tonumber(f[7]) }
+    local f = spsplit(H.spinfo())
+    local t = { state = f[1], progress = tonumber(f[3]), pending = tonumber(f[4]) }
+    if f[2] ~= "" then t.stage = f[2] end
+    return t
   end,
   poll = function() local e = spevent(); if e and e.event == "result" then spcb = nil end return e end,
   ascii = function(s)
@@ -2301,6 +2404,67 @@ function __sppump()
     cb(e)
     if not spcb then break end
   end
+end
+
+-- ----- mic.* (app_lua.cpp micFunctions) -----
+local function micfail(code, stage, msg) return { event = "start", ok = false, resource = "mic.stream", ts = H.millis(), error = code, stage = stage, detail = msg } end
+mic = {
+  available = function() return H.micavail() end,
+  level = function() local e = request("audio.level"); return e.data and e.data.level end,
+  start = function()
+    local r = H.micstart()
+    if r ~= "" then local f = spsplit(r); return nil, micfail(f[1], f[2], f[3]) end
+    return true
+  end,
+  stop = function() return H.micstop() end,
+  state = function()
+    local f = spsplit(H.micinfo())
+    return { active = f[1] == "1", rate = tonumber(f[2]), available = tonumber(f[3]), total = tonumber(f[4]), lost = tonumber(f[5]), level = tonumber(f[6]) }
+  end,
+  read = function(max, fmt)
+    if max == nil then max = 1024 end
+    if type(max) ~= "number" or max ~= floor(max) then error("bad argument #1 to 'read' (integer expected)", 2) end
+    if max < 1 or max > 4096 then error("mic.read: max must be 1..4096", 2) end
+    if fmt == nil then fmt = "pcm16" end
+    if type(fmt) ~= "string" then error("bad argument #2 to 'read' (string expected)", 2) end
+    if fmt ~= "pcm16" and fmt ~= "ulaw" then error([[mic.read: format must be "pcm16" or "ulaw"]], 2) end
+    local f = spsplit(H.micread(floor(max), fmt == "ulaw"))   -- count, first, lost, data(hex)
+    return frhex(f[4]), tonumber(f[1]), tonumber(f[2]), tonumber(f[3])
+  end,
+  unpack = function(data, i, j)
+    if type(data) ~= "string" then error("bad argument #1 to 'unpack' (string expected)", 2) end
+    local total = #data // 2
+    if i == nil then i = 1 end
+    if j == nil then j = total end
+    if type(i) ~= "number" or type(j) ~= "number" or i ~= floor(i) or j ~= floor(j) then error("bad argument to 'unpack' (integer expected)", 2) end
+    i, j = floor(i), floor(j)
+    if i < 1 then i = 1 end
+    if j > total then j = total end
+    local cnt = j >= i and j - i + 1 or 0
+    if cnt > 4096 then error("mic.unpack: at most 4096 samples at a time", 2) end
+    if cnt == 0 then return {} end
+    local t = tpack(sunp("<" .. srep("i2", cnt), data, 2 * (i - 1) + 1))
+    t[cnt + 1] = nil; t.n = nil
+    return t
+  end,
+  pack = function(t)
+    if type(t) ~= "table" then error("bad argument #1 to 'pack' (table expected)", 2) end
+    local n = #t
+    if n > 8192 then error("mic.pack: at most 8192 samples at a time", 2) end
+    if n == 0 then return "" end
+    local fmt = "<" .. srep("i2", n)
+    local ok, s = pcall(spk, fmt, tunpack(t, 1, n))
+    if ok then return s end
+    left = left + n * 12   -- jalur lambat (jepit + potong): di firmware satu loop C; tidak boleh menghabiskan anggaran instruksi aplikasi
+    local o = {}
+    for k = 1, n do
+      local x = t[k]
+      if type(x) ~= "number" then error("bad argument #1 to 'pack' (number expected, got " .. type(x) .. ")", 2) end
+      if x > 32767 then x = 32767 elseif x < -32768 then x = -32768 end
+      o[k] = x >= 0 and floor(x) or -floor(-x)
+    end
+    return spk(fmt, tunpack(o, 1, n))
+  end }
 end
 
 -- ===== NET (net.http): akses internet. ASINKRON: start -> (poll | callback) -> hasil; tidak pernah memblokir aplikasi. =====
@@ -2551,7 +2715,6 @@ device = { battery = function() local d = rd("power.battery"); return d and d.pe
   time = function() return rd("system.time") end }
 rgb = { set = function(r, g, b) rd("indicator.rgb", { r = tonumber(r), g = tonumber(g), b = tonumber(b) }) end,
   auto = function() rd("indicator.rgb", { auto = true }) end }
-mic = { level = function() local d = rd("audio.level"); return d and d.level end }
 keyboard = { request = H.kbreq }
 app = { id = H.appid, name = H.appname, keep_alive = H.keep }
 -- dibuang firmware (removeGlobal): dofile loadfile load collectgarbage print warn rawset setmetatable getmetatable
@@ -2892,79 +3055,165 @@ function __gc() collect(); collect() end
     const idle = () => { if (portrait) compat(BG, rgbBuf); else rgbBuf.set(BG); blit(); };   // layar diam (belum jalan): wallpaper tema
     const blitKb = () => { if (portrait) compat(sysBuf, rgbBuf); gBuf = rgbBuf; gW = LW; blit(); };   // keyboard = layar sistem: di potret tampil mode kompatibilitas 75%
 
-    // ---------- Simulator speech.* (lihat panduan: SPEECH) ----------
-    // Alur sama dengan perangkat: start -> merekam (hasil dikumpulkan di buffer, aplikasi tidak melihat apa pun) -> stop (aplikasi) ATAU batas buffer habis (sistem,
-    // "size_limit" 250 KB / "memory_full" PSRAM) -> event "stopped" -> progress sending (0..100) / loading (model baru dimuat bila hitung mundur 5 menit sudah habis) / transcribing -> result.
-    const SPX = (() => {
-      const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
-      const SEPC = "\x1f", IDLE_UNLOAD = 5 * 60 * 1000, STT_MAX_MS = 32000;   // STT_MAX_AUDIO_BYTES = 250 KB, u-law 1 byte/sampel, 8 kHz = 32 dtk (berlaku untuk keyboard DAN speech.*)
-      let st = "idle", stage = "", rec = null, text = "", t0 = 0, stopAt = 0, durMs = 0, q = [], tick = 0, timers = [], err = "", endOk = false, pipeOk = false, gen = 0, loadedUntil = 0, lastLang = "", sendP = 0;
-      const push = (...f) => { const m = f.join(SEPC); if (f[0] === "progress" && q.length && q[q.length - 1].startsWith("progress")) q[q.length - 1] = m; else q.push(m); };
-      const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); };
-      const reset = () => { gen++; clearInterval(tick); timers.forEach(id => { clearTimeout(id); clearInterval(id); }); timers = []; sendP = 0; if (rec) { rec.onend = rec.onresult = rec.onerror = null; try { rec.abort(); } catch (e) {} rec = null; } st = "idle"; stage = ""; text = ""; err = ""; endOk = pipeOk = false; };
-      const elapsed = () => st === "recording" ? performance.now() - t0 : 0;
-      const memMs = () => Math.round(val("spmax") * 1000);   // slider = jatah PSRAM (dtk audio)
-      const maxMs = () => Math.min(STT_MAX_MS, memMs());       // yang lebih kecil dari batas 250 KB dan PSRAM
-      const capReason = () => memMs() < STT_MAX_MS ? "memory_full" : "size_limit";
-      function deliver() {
-        if (!(endOk && pipeOk) || st !== "processing") return;
-        const proc = Math.round(performance.now() - stopAt);
-        if (err && !text) push("result", "0", "", err === "not-allowed" || err === "service-not-allowed" || err === "audio-capture" ? "mic_denied" : (err === "no-speech" ? "no_speech" : "recognition_failed"), err === "no-speech" ? "phone" : "device", err === "no-speech" ? "No speech detected" : "Browser speech recognition error: " + err);
-        else if (!text) push("result", "0", "", "no_speech", "phone", "No speech detected");
-        else push("result", "1", text.slice(0, 16000), (lastLang || "").slice(0, 2), String(durMs), String(proc));
-        loadedUntil = performance.now() + IDLE_UNLOAD;   // hitung mundur pembuangan model dimulai ulang setelah dipakai
-        say(`🎤 speech: hasil "${text.slice(0, 40)}${text.length > 40 ? "…" : ""}"`);
-        st = "idle"; stage = ""; text = ""; err = "";
+    // ---------- Simulator mic.* (API 6): ALIRAN gelombang mentah int16 mono 8000 Hz, ring buffer 2 detik (lihat panduan: Mikrofon) ----------
+    // Sumber: mikrofon browser (getUserMedia, diturunkan ke 8000 Hz). Bila ditolak / tidak ada, aliran disintesis dari slider "mic level" (derau).
+    // Selama aliran aktif dengan mikrofon asli, Web Speech API browser berjalan paralel dan hasil finalnya disimpan: itulah satu-satunya "mesin Whisper" simulator
+    // untuk speech.transcribe (browser tidak bisa menerima audio mentah untuk dikenali).
+    const MICX = (() => {
+      const RATE = 8000, CAP = 2 * RATE, SEPC = "\x1f", HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+      const ring = new Int16Array(CAP);
+      let active = false, total = 0, readSeq = 0, lost = 0, lostPending = 0, level = 0, mode = "", gen = 0, synth = 0;
+      let ctx = null, proc = null, src = null, stream = null, sr = null, srOn = false, finals = [], flushWait = null;
+      const put = v => { ring[total % CAP] = v; total++; if (total - readSeq > CAP) { readSeq++; lost++; lostPending++; } };   // ring penuh: sampel TERTUA terbuang
+      function pushBlock(out, lv) {
+        if (!out.length) return;
+        let s2 = 0; for (let i = 0; i < out.length; i++) { s2 += out[i] * out[i]; put(out[i]); }
+        level = lv !== undefined ? Math.round(lv) : Math.min(100, Math.round(Math.sqrt(s2 / out.length) / 150));
       }
-      function finish(by, reason) {
-        if (st !== "recording") return false;
-        clearInterval(tick);
-        stopAt = performance.now(); durMs = Math.round(stopAt - t0); st = "processing"; stage = "sending"; endOk = pipeOk = false;
-        push("stopped", by, reason, String(durMs));
-        say(`🎤 speech: rekaman berhenti oleh ${by === "system" ? "SISTEM (" + reason + ")" : "aplikasi"}, ${(durMs / 1000).toFixed(1)} dtk.`);
-        const g = gen;
-        try { rec.stop(); } catch (e) { endOk = true; }
-        sendP = 0; push("progress", "sending");   // konversi audio sudah dilaporkan "sending" 0%
-        const afterSend = () => {
-          if (g !== gen) return;
-          const loaded = performance.now() < loadedUntil;
-          const go = () => { if (g !== gen) return; stage = "transcribing"; push("progress", "transcribing"); later(() => { pipeOk = true; deliver(); }, 250); };
-          if (loaded) go(); else { stage = "loading"; push("progress", "loading"); loadedUntil = performance.now() + IDLE_UNLOAD; later(go, 1200); }
+      function teardown() {
+        active = false; gen++; clearInterval(synth); synth = 0; level = 0;
+        try { if (proc) { proc.onaudioprocess = null; proc.disconnect(); } } catch (e) {}
+        try { if (src) src.disconnect(); } catch (e) {}
+        try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+        try { if (ctx) ctx.close(); } catch (e) {}
+        proc = src = stream = ctx = null; mode = "";
+        if (sr) { try { sr.stop(); } catch (e) {} }   // sisa hasil final masih boleh tiba; onend tidak menyambung lagi karena active = false
+      }
+      function startRecognizer(g) {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return;
+        const r = new SR(); sr = r; srOn = true;
+        r.continuous = true; r.interimResults = false; r.lang = navigator.language || "en-US";
+        r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) { const t = e.results[i][0].transcript.trim(); if (t) { finals.push({ text: t, at: total, lang: (r.lang || "").slice(0, 2) }); if (finals.length > 60) finals.shift(); } } };
+        r.onerror = () => {};
+        r.onend = () => {
+          srOn = false; if (flushWait) { const f = flushWait; flushWait = null; f(); }
+          if (active && g === gen && sr === r) { try { r.start(); srOn = true; } catch (e) {} }   // Chrome menutup sesi saat hening: sambung lagi selama aliran aktif
         };
-        // Kirim audio ke ponsel: persen naik bertahap (lama sebanding panjang rekaman); event "progress" sending dibuat tiap persen naik
-        const sendMs = Math.max(500, Math.min(6000, 400 + durMs * 0.15)), s0 = performance.now();
-        const siv = setInterval(() => {
-          if (g !== gen) { clearInterval(siv); return; }
-          const p = Math.min(100, Math.floor((performance.now() - s0) / sendMs * 100));
-          if (p !== sendP) { sendP = p; push("progress", "sending"); }
-          if (p >= 100) { clearInterval(siv); afterSend(); }
-        }, 40);
-        timers.push(siv);
-        later(() => { if (g === gen && st === "processing" && !endOk) { endOk = true; deliver(); } }, 8000);   // pengaman: browser tidak memanggil onend
-        return true;
+        try { r.start(); } catch (e) { srOn = false; }
       }
+      async function openReal(g) {
+        try {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("getUserMedia tidak ada");
+          const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+          if (g !== gen || !active) { s.getTracks().forEach(t => t.stop()); return; }
+          const AC = window.AudioContext || window.webkitAudioContext;
+          ctx = new AC(); try { await ctx.resume(); } catch (e) {}
+          if (g !== gen || !active) { s.getTracks().forEach(t => t.stop()); try { ctx.close(); } catch (e) {} ctx = null; return; }
+          stream = s; src = ctx.createMediaStreamSource(s); proc = ctx.createScriptProcessor(2048, 1, 1);
+          const step = ctx.sampleRate / RATE; let pos = 0, sum = 0, cnt = 0;
+          proc.onaudioprocess = e => {
+            if (g !== gen || !active) return;
+            const d = e.inputBuffer.getChannelData(0), out = [];
+            for (let i = 0; i < d.length; i++) {
+              sum += d[i]; cnt++; pos += 1;
+              if (pos >= step) { pos -= step; out.push(Math.round(Math.max(-1, Math.min(1, sum / cnt)) * 32767)); sum = 0; cnt = 0; }   // rata-rata blok = penurunan laju sederhana
+            }
+            pushBlock(out);
+          };
+          const mute = ctx.createGain(); mute.gain.value = 0;   // ScriptProcessor hanya berjalan bila tersambung ke tujuan; dibisukan agar tidak terdengar
+          src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+          clearInterval(synth); synth = 0; mode = "real";
+          startRecognizer(g);
+          say("🎙 mic: mikrofon browser dipakai (diturunkan ke 8000 Hz, mono, int16).");
+        } catch (e) { if (g === gen) { mode = "synth"; say("🎙 mic: mikrofon browser tidak tersedia (" + (e && e.name ? e.name : e) + "); aliran disintesis dari slider \"mic level\". speech.transcribe tidak akan menemukan ucapan.", true); } }
+      }
+      const ulaw = s => {   // ulawEncode() app_lua.cpp (G.711)
+        let v = s; const sign = (v >> 8) & 0x80; if (sign) v = -v; if (v > 32635) v = 32635; v += 0x84;
+        let exp = 7; for (let mask = 0x4000; (v & mask) === 0 && exp > 0; mask >>= 1) exp--;
+        return (~(sign | (exp << 4) | ((v >> (exp + 3)) & 0x0F))) & 0xFF;
+      };
       return {
-        start(lang) {
+        hasReal: () => mode === "real",
+        lang: () => (sr && sr.lang) || navigator.language || "en",
+        start() {
           const E = (c, s, m) => [c, s, m].join(SEPC);
-          if (!/^(auto|[a-z]{2,3})$/.test(lang)) return E("bad_request", "app", 'language must be "auto" or a 2-3 letter code such as "id" or "en"');
-          if (!SR()) return E("unsupported", "device", "This browser has no Web Speech API (use Chrome or Edge)");
-          if (!NETX.online()) return E("disconnected", "link", "Phone not connected");
-          if (st !== "idle") return E("busy", "device", "A recording is already in progress");
-          q = []; text = ""; err = ""; lastLang = lang === "auto" ? (navigator.language || "en").slice(0, 2) : lang;
-          const r = new (SR())(); rec = r;
-          r.continuous = true; r.interimResults = false; r.lang = lang === "auto" ? (navigator.language || "en-US") : lang;
-          r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) text += (text ? " " : "") + e.results[i][0].transcript.trim(); };
-          r.onerror = e => { err = e.error || "error"; if (st === "recording" && (err === "not-allowed" || err === "service-not-allowed" || err === "audio-capture")) { endOk = true; finish("system", "memory_full"); } };
-          r.onend = () => { if (st === "recording") { try { r.start(); } catch (e) {} } else if (st === "processing") { endOk = true; deliver(); } };   // Chrome menutup sesi saat hening: sambung lagi selama masih merekam
-          try { r.start(); } catch (e) { rec = null; return E("busy", "device", "The microphone could not be started"); }
-          st = "recording"; stage = ""; t0 = performance.now(); gen++;
-          tick = setInterval(() => { if (st === "recording" && performance.now() - t0 >= maxMs()) finish("system", capReason()); }, 200);   // batas 250 KB (size_limit) atau PSRAM (memory_full): SISTEM yang berhenti
-          say(`🎤 speech.start(language="${lang}"): merekam ke buffer (batas ${Math.round(maxMs() / 1000)} dtk, ${capReason() === "size_limit" ? "250 KB" : "PSRAM"}).`);
+          if (active) return E("busy", "device", "The microphone is already streaming (or used by the keyboard)");
+          gen++; const g = gen;
+          total = readSeq = lost = lostPending = 0; level = 0; finals = []; active = true; mode = "synth";
+          let last = performance.now();
+          synth = setInterval(() => {
+            const now = performance.now(), n = Math.min(CAP, Math.round((now - last) * RATE / 1000)); if (n <= 0) return;
+            last += n * 1000 / RATE;
+            const lv = val("mic"), A = lv * 200 * Math.sqrt(3), out = [];
+            for (let i = 0; i < n; i++) out.push(Math.max(-32768, Math.min(32767, Math.round((Math.random() * 2 - 1) * A))));
+            pushBlock(out, lv);
+          }, 25);
+          openReal(g);
+          say("🎙 mic.start(): aliran mulai (int16 LE, mono, 8000 Hz, ring buffer 2 detik).");
           return "";
         },
-        stop: (by, reason) => finish(by, reason),
+        stop() { if (!active) return false; teardown(); say("🎙 mic.stop(): aliran berhenti; sisa sampel masih bisa dibaca."); return true; },
+        cancel() { teardown(); readSeq = total; lostPending = 0; finals = []; },   // aplikasi ditutup: henti + buang sisa sampel
+        info: () => [active ? "1" : "0", RATE, total - readSeq, total, lost, level].join(SEPC),
+        read(max, asUlaw) {
+          const n = Math.min(max, total - readSeq), first = readSeq, lp = lostPending; lostPending = 0;
+          let hex = "";
+          for (let i = 0; i < n; i++) {
+            const v = ring[(readSeq + i) % CAP];
+            if (asUlaw) hex += HEX[ulaw(v)]; else hex += HEX[v & 0xFF] + HEX[(v >> 8) & 0xFF];   // pcm16 little-endian
+          }
+          readSeq += n;
+          return [n, first, lp, hex].join(SEPC);
+        },
+        // untuk speech.transcribe: hasil final Web Speech yang jatuh di jendela audio terakhir aliran (tepi akhir = total sampel saat ini / saat stop)
+        flush() { return new Promise(res => { if (!(srOn && sr)) { res(); return; } flushWait = res; try { sr.stop(); } catch (e) { res(); } setTimeout(res, 1500); }); },
+        transcript(durMs) { const from = total - Math.round(durMs * RATE / 1000) - 2 * RATE; return finals.filter(f => f.at > from).map(f => f.text).join(" "); }
+      };
+    })();
+
+    // ---------- Simulator speech.transcribe (HAL): audio dari aplikasi -> teks. Alur sama dengan perangkat: sending (0..100) -> loading (model dimuat bila ----------
+    // hitung mundur 5 menit habis) -> transcribing -> result. TIDAK merekam. Mesin: hasil Web Speech API dari mikrofon yang sedang dialirkan mic.start (lihat MICX).
+    const SPX = (() => {
+      const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
+      const SEPC = "\x1f", IDLE_UNLOAD = 5 * 60 * 1000;
+      let st = "idle", stage = "", q = [], timers = [], gen = 0, loadedUntil = 0, sendP = 0;
+      const push = (...f) => { const m = f.join(SEPC); if (f[0] === "progress" && q.length && q[q.length - 1].startsWith("progress")) q[q.length - 1] = m; else q.push(m); };
+      const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); };
+      const reset = () => { gen++; timers.forEach(id => { clearTimeout(id); clearInterval(id); }); timers = []; sendP = 0; st = "idle"; stage = ""; };
+      return {
+        // req sudah divalidasi broker Lua: fmt "pcm16" | "ulaw", rate 3000..16000, hex = audio mentah (2 digit per byte). "" = mulai; selain itu kode, tahap, pesan.
+        start(lang, fmt, rate, norm, hex) {
+          const E = (c, s, m) => [c, s, m].join(SEPC);
+          if (!SR()) return E("unsupported", "device", "This browser has no Web Speech API (use Chrome or Edge)");
+          if (!NETX.online()) return E("disconnected", "link", "Phone not connected");
+          if (st !== "idle") return E("busy", "device", "A transcription is already in progress");
+          q = [];
+          const bytes = hex.length / 2, samples = fmt === "pcm16" ? bytes / 2 : bytes, durMs = Math.round(samples * 1000 / rate);
+          const g = ++gen, t0 = performance.now();
+          st = "processing"; stage = "sending"; sendP = 0; push("progress", "sending");   // konversi audio dilaporkan "sending" 0%
+          say(`🎤 speech.transcribe(): ${(durMs / 1000).toFixed(1)} dtk audio (${fmt}, ${rate} Hz, bahasa ${lang}).`);
+          const done = text => {
+            if (g !== gen) return;
+            const proc = Math.round(performance.now() - t0), rl = lang === "auto" ? (MICX.lang() || "en").slice(0, 2) : lang;
+            loadedUntil = performance.now() + IDLE_UNLOAD;   // hitung mundur pembuangan model dimulai ulang setelah dipakai
+            if (!text) push("result", "0", "no_speech", "phone", MICX.hasReal() ? "No speech detected" : "No speech detected (simulator: only speech captured with mic.start() through a real microphone can be recognised)");
+            else push("result", "1", text.slice(0, 16000), rl, String(durMs), String(proc), text.length > 16000 ? "1" : "0");
+            say(text ? `🎤 speech: hasil "${text.slice(0, 40)}${text.length > 40 ? "…" : ""}"` : "🎤 speech: tidak ada ucapan yang dikenali.");
+            st = "idle"; stage = "";
+          };
+          const go = () => {
+            if (g !== gen) return;
+            stage = "transcribing"; push("progress", "transcribing");
+            MICX.flush().then(() => { if (g !== gen) return; const text = MICX.transcript(durMs); later(() => done(text), 250 + Math.min(1500, durMs * 0.05)); });
+          };
+          const afterSend = () => {
+            if (g !== gen) return;
+            if (performance.now() < loadedUntil) go();
+            else { stage = "loading"; push("progress", "loading"); loadedUntil = performance.now() + IDLE_UNLOAD; later(go, 1200); }
+          };
+          // Kirim audio ke ponsel: persen naik bertahap (lama sebanding ukuran); event "progress" sending dibuat tiap persen naik
+          const sendMs = Math.max(500, Math.min(6000, 400 + durMs * 0.15)), s0 = performance.now();
+          const siv = setInterval(() => {
+            if (g !== gen) { clearInterval(siv); return; }
+            const p = Math.min(100, Math.floor((performance.now() - s0) / sendMs * 100));
+            if (p !== sendP) { sendP = p; push("progress", "sending"); }
+            if (p >= 100) { clearInterval(siv); afterSend(); }
+          }, 40);
+          timers.push(siv);
+          return "";
+        },
         cancel() { reset(); q = []; },
-        info() { return [st, stage, Math.round(elapsed()), st === "recording" ? maxMs() : 0, st === "recording" ? Math.round(val("mic")) : 0, st === "processing" && stage === "sending" ? sendP : 0, q.length].join(SEPC); },
+        info() { return [st, stage, st === "processing" && stage === "sending" ? sendP : 0, q.length].join(SEPC); },
         next() { return q.length ? q.shift() : undefined; }
       };
     })();
@@ -3051,8 +3300,7 @@ function __gc() collect(); collect() end
     const SENS = [
       ["angX", "pitch X (°)", -90, 90, 1, 0, 25], ["angY", "yaw Y (°)", -180, 180, 1, 0, 20], ["angZ", "roll Z (°)", -180, 180, 1, 0, 15],
       ["shake", "guncangan (g)", 0, 3, .01, 0, 0],
-      ["bat", "baterai (%)", 0, 100, 1, 76, 0], ["temp", "suhu chip (°C)", 20, 90, .1, 42.5, .8], ["mic", "mic level", 0, 100, 1, 12, 15],
-      ["spmax", "jatah PSRAM STT (dtk) · batas 250 KB = 32 dtk", 3, 600, 1, 120, 0]
+      ["bat", "baterai (%)", 0, 100, 1, 76, 0], ["temp", "suhu chip (°C)", 20, 90, .1, 42.5, .8], ["mic", "mic level", 0, 100, 1, 12, 15]
     ];
     const S = {}, wob = {}, rng = {};
     const sensBox = $("simSensors");
@@ -3758,13 +4006,18 @@ function __gc() collect(); collect() end
         kbOpen = true; say(`⌨ keyboard.request("${kb.prompt}", max ${mx}) — keyboard virtual terbuka.`);
         return true;
       },
-      // ---- speech.transcribe (HAL simulator): Web Speech API browser. Rekaman di-BUFFER (hasil final dikumpulkan, tidak pernah sampai ke aplikasi sebelum stop). ----
+      // ---- speech.transcribe (HAL simulator): lihat SPX. Audio datang dari aplikasi; teks dari Web Speech API pada aliran mic.start. ----
       spavail: () => !!(window.SpeechRecognition || window.webkitSpeechRecognition),
-      spstart: lang => SPX.start(String(lang)),
-      spstop: () => SPX.stop("app", "requested"),
+      spstart: (lang, fmt, rate, norm, hex) => SPX.start(String(lang), String(fmt), +rate, !!norm, String(hex)),
       spcancel: () => SPX.cancel(),
       spinfo: () => SPX.info(),
       spnext: () => SPX.next(),
+      // ---- mic.stream (HAL simulator): lihat MICX. Validasi argumen & normalisasi ada di broker Lua (prelude). ----
+      micavail: () => true,
+      micstart: () => MICX.start(),
+      micstop: () => MICX.stop(),
+      micinfo: () => MICX.info(),
+      micread: (mx, ulaw) => MICX.read(+mx, !!ulaw),
       // ---- net.http (HAL simulator): lihat NETX. Validasi & normalisasi ada di broker Lua (prelude). ----
       nonline: () => NETX.online(),
       nstart: (m, u, h, b, t, mr, rd) => NETX.start(String(m), String(u), String(h), String(b), +t, +mr, !!rd),
@@ -3851,7 +4104,7 @@ function __gc() collect(); collect() end
       return m; };
     function stop(quiet) {
       NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false;
-      SPX.cancel(); NETX.cancelAll(); runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
+      SPX.cancel(); MICX.cancel(); NETX.cancelAll(); runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
       if (eng) { try { eng.global.close(); } catch (e) {} eng = null; }
       lockOri = "auto"; syncRotUi(); lockTick();   // program tidak lagi tampil: kunci dilepas, orientasi pilihan pengguna dipulihkan
       ledAuto(); if (!quiet) setState("Berhenti");
