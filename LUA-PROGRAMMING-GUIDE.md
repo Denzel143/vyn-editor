@@ -735,7 +735,7 @@ keyboard.request(prompt [, initial [, max_len]])
 |---|---|
 | `prompt` | String petunjuk yang tampil di kolom teks selama kolom masih kosong. ASCII cetak, maksimal 15 karakter (sisanya dipotong). |
 | `initial` | Opsional. Isi awal kolom teks (default kosong). Dipotong sesuai `max_len`. |
-| `max_len` | Opsional. Panjang teks maksimum, bilangan bulat 1–100 (default 32). Di luar rentang ini menghasilkan runtime error. |
+| `max_len` | Opsional. Panjang teks maksimum, bilangan bulat 1–4000 (default 32). Di luar rentang ini menghasilkan runtime error. |
 
 `keyboard.request` **tidak memblokir** dan menghasilkan `true` bila permintaan diterima, atau `false` bila ditolak karena permintaan sebelumnya masih terbuka. Keyboard dibuka firmware segera setelah callback yang memanggilnya selesai. Hasilnya datang lewat callback:
 
@@ -935,9 +935,9 @@ Mengubah ucapan menjadi teks **offline**: tanpa internet, tanpa kunci API, tanpa
 
 **Sistem yang memilih caranya, bukan program.** Rekaman selalu di-*buffer* utuh di memori jam lebih dulu, baru dikirim ke ponsel **setelah rekaman berhenti**. Tidak ada mode streaming dan program tidak bisa memilih atau mengubah urutan itu. Selama merekam, program tidak menerima teks apa pun; hasil datang sekali, di akhir.
 
-**Durasi bebas.** Rekaman berjalan sampai program memanggil `speech.stop()`, **atau** sampai memori (PSRAM) jam habis. Sistem selalu menyisakan ruang cadangan, jadi jam tidak kehabisan memori. Kapasitas rekaman sesi ini terbaca di `speech.state().max_ms`.
+**Durasi dibatasi.** Rekaman berjalan sampai program memanggil `speech.stop()`, **atau** sampai sistem menghentikannya: audio mencapai batas **250 KB (sekitar 32 detik pada 8 kHz)**, atau memori (PSRAM) jam habis lebih dulu. Sistem selalu menyisakan ruang cadangan, jadi jam tidak kehabisan memori. Batas rekaman sesi ini terbaca di `speech.state().max_ms`.
 
-**Bila memori habis, sistem yang menghentikan rekaman.** Rekaman yang sudah ada tidak dibuang: sistem langsung mengirimkannya ke ponsel, dan ponsel mentranskripsi di latar belakang. Program diberi tahu lewat event `stopped` dengan `by = "system"` (lihat tabel di bawah), supaya tahu kenapa rekaman berhenti sendiri. Hal yang sama terjadi bila program **meninggalkan layar** (suspend): rekaman dihentikan sistem dengan `reason = "app_suspended"`, dan hasilnya menunggu sampai program kembali.
+**Bila batas tercapai atau memori habis, sistem yang menghentikan rekaman.** Rekaman yang sudah ada tidak dibuang: sistem langsung mengirimkannya ke ponsel, dan ponsel mentranskripsi di latar belakang. Program diberi tahu lewat event `stopped` dengan `by = "system"` (lihat tabel di bawah), supaya tahu kenapa rekaman berhenti sendiri. Hal yang sama terjadi bila program **meninggalkan layar** (suspend): rekaman dihentikan sistem dengan `reason = "app_suspended"`, dan hasilnya menunggu sampai program kembali.
 
 UI bebas: program menggambar sendiri tombol, animasi, dan indikator lewat `screen`. Tidak perlu layar bawaan.
 
@@ -960,8 +960,8 @@ Callback `callback(ev)` dipanggil di thread program sebelum `draw()` frame berik
 
 | `ev.event` | Kapan | Field |
 |---|---|---|
-| `"stopped"` | Rekaman berhenti, apa pun sebabnya | `by` = `"app"` / `"system"`; `reason` = `"requested"` (program memanggil `stop`), `"memory_full"` (memori jam habis), `"app_suspended"` (program meninggalkan layar); `message` (teks penjelasan); `duration_ms` |
-| `"progress"` | Tahap pemrosesan berganti | `stage` = `"sending"` (mengirim audio ke ponsel), `"loading"` (ponsel memuat model), `"transcribing"` (mengubah ke teks) |
+| `"stopped"` | Rekaman berhenti, apa pun sebabnya | `by` = `"app"` / `"system"`; `reason` = `"requested"` (program memanggil `stop`), `"size_limit"` (audio mencapai batas 250 KB, sekitar 32 detik), `"memory_full"` (memori jam habis), `"app_suspended"` (program meninggalkan layar); `message` (teks penjelasan); `duration_ms` |
+| `"progress"` | Tahap pemrosesan berganti (pada tahap `"sending"`, juga tiap persen kirim naik) | `stage` = `"sending"` (menyiapkan dan mengirim audio ke ponsel; konversi audio dilaporkan sebagai `"sending"` 0%), `"loading"` (ponsel memuat model), `"transcribing"` (mengubah ke teks); pada `"sending"` ada juga `progress` = 0..100 (persen audio yang sudah diterima ponsel). Tahap `"loading"` dan `"transcribing"` tidak punya persen |
 | `"result"` | Selesai (event terakhir sesi) | sukses: `ok = true`, `data = { text, lang, duration_ms, elapsed_ms, truncated }`. Gagal: `ok = false`, `error` (kode), `stage` (tahap), `detail` (pesan) |
 
 `data.text` berupa UTF-8 (maksimum 16.000 byte, lebih panjang dipotong dan `truncated = true`). `data.lang` bahasa yang dipakai atau terdeteksi. `data.duration_ms` panjang audio, `data.elapsed_ms` waktu dari rekaman berhenti sampai hasil tiba.
@@ -980,7 +980,7 @@ Galat selalu punya tahap: `app` (ditolak sebelum menyentuh apa pun: bahasa salah
 | `no_speech` | `app` / `phone` | Hanya derau (tidak dikirim) / tidak ada ucapan yang dikenali |
 | `model_missing`, `model_load_failed`, `no_memory`, `transcribe_failed` | `phone` | Masalah model / RAM / pengenalan di ponsel |
 
-**Model di ponsel berupa sesi.** Model dimuat ke RAM ponsel saat dibutuhkan (jam menyuruh ponsel memuatnya begitu rekaman dimulai, jadi biasanya sudah siap saat rekaman selesai), dipakai, lalu dibuang dari RAM bila beberapa menit tidak ada permintaan lagi. Akibatnya permintaan pertama setelah lama menganggur memunculkan tahap `"loading"` beberapa detik. Transkripsi rekaman panjang berjalan di latar belakang dan bisa memakan waktu mendekati panjang rekaman; pantau lewat `progress`/`state()`. Mengirim audio lewat BLE juga butuh waktu (tahap `"sending"`).
+**Model di ponsel berupa sesi.** Model dimuat ke RAM ponsel saat dibutuhkan (jam menyuruh ponsel memuatnya begitu rekaman dimulai, jadi biasanya sudah siap saat rekaman selesai), dipakai, lalu dibuang dari RAM bila beberapa menit tidak ada permintaan lagi. Akibatnya permintaan pertama setelah lama menganggur memunculkan tahap `"loading"` beberapa detik. Transkripsi rekaman panjang berjalan di latar belakang dan bisa memakan waktu mendekati panjang rekaman; pantau lewat event `progress`/`state()`. Mengirim audio lewat BLE juga butuh waktu (tahap `"sending"`); persen kirim terbaca di `progress` pada event `progress` maupun `speech.state().progress`.
 
 ```lua
 local ui = "idle"        -- "idle" | "rec" | "wait" | "done"
@@ -993,7 +993,7 @@ local function on_speech(ev)
     -- by == "system": sistem yang menghentikan (memori penuh / aplikasi ditinggalkan); beri tahu pengguna
     info = (ev.by == "system") and ("Dihentikan sistem: " .. ev.reason) or "Memproses..."
   elseif ev.event == "progress" then
-    info = ev.stage
+    info = ev.stage .. (ev.progress and (" " .. ev.progress .. "%") or "")
   elseif ev.ok then
     ui = "done"; text = speech.ascii(ev.data.text); info = ev.data.lang .. " " .. ev.data.elapsed_ms .. " ms"
   else
@@ -1024,7 +1024,7 @@ function draw()
 end
 ```
 
-Di simulator, mesinnya adalah Web Speech API browser (disarankan Chrome atau Edge; butuh izin mikrofon). Perilakunya sama dengan perangkat: hasil tidak pernah sampai ke program sebelum rekaman berhenti, dan slider "batas rekam STT" mensimulasikan memori yang habis (event `stopped` dengan `by = "system"`). Perbedaan: `language = "auto"` memakai bahasa browser (Web Speech API tidak punya deteksi bahasa), dan tahap `loading` hanya disimulasikan. Kotak **Ponsel tersambung** di simulator juga berlaku di sini: bila dimatikan, `speech.start` gagal dengan `link` / `disconnected` dan `speech.online()` menghasilkan `false`.
+Di simulator, mesinnya adalah Web Speech API browser (disarankan Chrome atau Edge; butuh izin mikrofon). Perilakunya sama dengan perangkat: hasil tidak pernah sampai ke program sebelum rekaman berhenti, dan batas 250 KB (sekitar 32 detik, `reason = "size_limit"`) berlaku juga di simulator; slider "jatah PSRAM STT" mensimulasikan memori yang habis lebih awal (`reason = "memory_full"`). Persen kirim audio disimulasikan bertahap (tahap `sending`). Perbedaan: `language = "auto"` memakai bahasa browser (Web Speech API tidak punya deteksi bahasa), dan tahap `loading` hanya disimulasikan. Kotak **Ponsel tersambung** di simulator juga berlaku di sini: bila dimatikan, `speech.start` gagal dengan `link` / `disconnected` dan `speech.online()` menghasilkan `false`.
 
 ### Metadata dan kontrol aplikasi
 
@@ -1150,4 +1150,4 @@ Thumbnail OLED berukuran 16×16 piksel, monokrom, MSB-first. Representasi hex-ny
 - Satu-satunya jalur ke hardware adalah Device API (`vyn.request` dan pembungkusnya) serta kanvas `screen`. Operasi hardware terbatas ke layar, status input, permintaan teks lewat keyboard virtual (`keyboard.request`), suara ke teks (`speech`), buzzer, LED RGB, serta pembacaan sensor gerak, baterai, suhu chip, waktu, dan tingkat suara mikrofon (pembacaan semuanya hanya-baca; tidak ada rekaman audio). Satu-satunya jalur ke internet adalah `net` (HTTP/HTTPS lewat ponsel; maksimal 4 permintaan sekaligus, body permintaan ≤ 32 KiB, jawaban ≤ 96 KiB, header sensitif diblokir). Program tidak dapat mengakses Wi-Fi, socket, BLE langsung, filesystem, proses lain, atau GPIO arbitrer.
 - Internet (`net`): selalu periksa `ok` dan `data.success`; permintaan dibatalkan saat aplikasi ditutup; jangan membuat permintaan tiap frame; `max_response` ikut menentukan pemakaian memori Lua.
 - Memory exhaustion atau runtime error mengakhiri aplikasi. Gunakan state lokal kecil dan render layar di `draw()` alih-alih menjalankan loop.
-- Suara ke teks (`speech`): satu sesi per perangkat; rekaman selalu di-buffer dulu dan dikirim setelah berhenti (tidak ada streaming); durasi dibatasi memori jam yang tersedia, dan bila habis sistem menghentikan rekaman dan memberi tahu lewat event `stopped`. Sesi dibuang otomatis saat program ditutup. Audio tidak pernah bisa dibaca program; hanya teks hasilnya.
+- Suara ke teks (`speech`): satu sesi per perangkat; rekaman selalu di-buffer dulu dan dikirim setelah berhenti (tidak ada streaming); durasi dibatasi 250 KB audio (sekitar 32 detik) atau memori jam yang tersedia, dan bila tercapai sistem menghentikan rekaman dan memberi tahu lewat event `stopped`. Sesi dibuang otomatis saat program ditutup. Audio tidak pernah bisa dibaca program; hanya teks hasilnya.
