@@ -814,6 +814,12 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
 #edPane #vSec .vptabs button.vpt { background:transparent; background-image:none; box-shadow:none; color:var(--sub); transform:none; }
 #edPane #vSec .vptabs button.vpt::after { display:none; }
 #edPane #vSec .vptabs button.vpt.on { background:var(--accent); color:#111214; }
+
+/* Properties dan Layers: masing-masing kolom punya scroll sendiri */
+#edPane #vSec .vcols { overflow:hidden; grid-template-rows:minmax(0,1fr); }
+#edPane #vSec .vcols > div { overflow:hidden; min-height:0; }
+#edPane #vSec .vcols h3 { flex:none; }
+#edPane #vSec #vLayers, #edPane #vSec #vInsp { flex:1 1 0; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-right:4px; }
 </style>
 </head>
 <header id="topbar">
