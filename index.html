@@ -1169,7 +1169,8 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       net:    { request: "", get: "", head: "", delete: "", post: "", put: "", patch: "", poll: "n", cancel: "n", pending: "", online: "",
                 urlencode: "s", base64: "s", unbase64: "s", basic_auth: "s|s" },   // request/get/head/delete/post/put/patch dicek khusus di checkApiCall
       vyn:    { request: "s", has: "s", list: "", version: null },
-      app:    { id: null, name: null, keep_alive: "" }
+      nav:    { page: "", start: "", reset: "", push: "", replace: "", pop: "", pop_to: "", back: "", exit: "", current: "", params: "", depth: "", stack: "", can_back: "", has: "", in_stack: "" },   // nav.page/start/reset/push/replace/pop_to/has/in_stack dicek khusus di checkApiCall (nama laman 1..16 karakter)
+      app:    { id: null, name: null, keep_alive: "", exit: "" }
     };
     // Device API v2: nama resource sama dengan skema src/vyn_api.cpp
     // Hanya resource yang bisa diminta lewat vyn.request. "net.http", "speech.transcribe" dan "mic.stream" bukan resource request: cukup vyn.has() / vyn.list(), pakai tabel net / speech / mic.
@@ -1181,8 +1182,8 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       utf8:   set("char charpattern codepoint len offset codes")
     };
     const FORBIDDEN = set("load loadstring loadfile dofile require io os package coroutine debug collectgarbage print warn rawset setmetatable getmetatable");
-    const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech net vyn app");
-    const CALLBACKS = { draw: [], on_touch: ["pad", "touched"], on_sw: ["pressed"], on_swipe: ["direction"], on_encoder: ["step"], on_text: ["text", "submitted"], on_pointer: ["state", "x", "y"], on_resize: ["width", "height", "orientation"] };
+    const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech net vyn nav app");
+    const CALLBACKS = { draw: [], on_touch: ["pad", "touched"], on_sw: ["pressed"], on_swipe: ["direction"], on_encoder: ["step"], on_text: ["text", "submitted"], on_pointer: ["state", "x", "y"], on_resize: ["width", "height", "orientation"], on_back: [] };   // on_back global = aplikasi lama tanpa nav.page; di laman: handler on_back milik laman
     const HINTS = { unpack: "gunakan table.unpack", loadstring: "", setfenv: "tidak ada di Lua 5.4", getfenv: "tidak ada di Lua 5.4", bit: "gunakan operator & | ~ << >>", bit32: "gunakan operator & | ~ << >>" };
 
     // ---------- Tokenizer ----------
@@ -1313,6 +1314,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       const funcs = [], scopes = [];
       const globalAssigned = new Set(), globalReads = [];
       const cbDefs = {}, localCb = {};
+      let usesNavPage = false;   // nav.page dipanggil: draw() global tidak wajib (tiap laman punya draw sendiri)
 
       const tok = () => toks[p];
       const peek = () => toks[Math.min(p + 1, toks.length - 1)];
@@ -1368,6 +1370,26 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
         return null;
       }
       function checkApiCall(name, spec, args, t) {
+        if (name === "nav.pop") return;   // nav.pop([hasil]): hasil bebas (nilai apa pun)
+        if (/^nav\.(page|start|reset|push|replace|pop_to|has|in_stack)$/.test(name)) {   // argumen ke-1 = nama laman: string 1..16 karakter [A-Za-z0-9_.-]
+          const fnn = name.slice(4), pos = a => ({ line: a.line || t.line, col: a.col || t.col });
+          if (!args.length) { add("error", t.line, t.col, `${name} membutuhkan nama laman (string)`); return; }
+          const a = args[0], pa = pos(a);
+          if (a.kind === "table" || a.kind === "func" || a.kind === "lit") add("error", pa.line, pa.col, `argumen ke-1 ${name} harus string (nama laman)`);
+          else if (a.kind === "str") {
+            if (a.value.length < 1 || a.value.length > 16) add("error", pa.line, pa.col, `${name}: nama laman harus 1..16 karakter (di luar itu menghentikan aplikasi)`);
+            else if (/[^A-Za-z0-9_.\-]/.test(a.value)) add("error", pa.line, pa.col, `${name}: nama laman hanya boleh huruf, angka, _ - . (di luar itu menghentikan aplikasi)`);
+            else if (fnn === "page" && /^(pop|exit|ignore)$/.test(a.value)) add("error", pa.line, pa.col, `nav.page: nama laman "${a.value}" dicadangkan untuk aturan Back (pop/exit/ignore)`);
+          }
+          if (fnn === "page") {
+            const b = args[1];
+            if (!b) add("error", t.line, t.col, "nav.page membutuhkan tabel handler sebagai argumen ke-2 (draw wajib)");
+            else if (b.kind === "num" || b.kind === "str" || b.kind === "func" || b.kind === "lit") add("error", pos(b).line, pos(b).col, "argumen ke-2 nav.page harus tabel { draw = function() ... end, ... }");
+          }
+          if (fnn === "pop_to" && args.length > 3) add("warning", t.line, t.col, "nav.pop_to hanya memakai 3 argumen (nama, inklusif, hasil); sisanya diabaikan");
+          else if ((fnn === "start" || fnn === "reset" || fnn === "push" || fnn === "replace") && args.length > 2) add("warning", t.line, t.col, `${name} hanya memakai 2 argumen (nama, params); sisanya diabaikan`);
+          return;
+        }
         if (name === "keyboard.request") {   // keyboard.request(prompt [, initial [, max_len]]): argumen ke-2 dan ke-3 opsional
           if (!args.length) { add("error", t.line, t.col, "keyboard.request membutuhkan minimal 1 argumen (prompt)"); return; }
           if (args.length > 3) add("warning", t.line, t.col, "keyboard.request hanya memakai 3 argumen (prompt, initial, max_len); sisanya diabaikan");
@@ -1433,7 +1455,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
           if (!args.length) { add("error", t.line, t.col, "vyn.request membutuhkan minimal 1 argumen (nama resource)"); return; }
           if (args.length > 2) add("warning", t.line, t.col, "vyn.request hanya memakai 2 argumen (resource, params); sisanya diabaikan");
           const a = args[0], b = args[1];
-          if (a.kind === "str" && !VYN_RES.has(a.value)) add("warning", a.line || t.line, a.col || t.col, `vyn.request: resource "${a.value}" tidak dikenal di Device API v5 (hasilnya error=\"unknown_resource\")`);
+          if (a.kind === "str" && !VYN_RES.has(a.value)) add("warning", a.line || t.line, a.col || t.col, `vyn.request: resource "${a.value}" tidak dikenal di Device API v6 (hasilnya error=\"unknown_resource\")`);
           else if (a.kind === "num" || a.kind === "table" || a.kind === "func" || a.kind === "lit") add("error", a.line || t.line, a.col || t.col, "argumen ke-1 vyn.request harus string (nama resource)");
           if (b && (b.kind === "num" || b.kind === "str" || b.kind === "func")) add("error", b.line || t.line, b.col || t.col, "argumen ke-2 vyn.request harus tabel params");
           return;
@@ -1498,6 +1520,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       }
 
       function callInfo(fn, args, t) {
+        if (fn.kind === "index" && fn.base.kind === "name" && !fn.base.local && fn.base.name === "nav" && fn.key === "page") usesNavPage = true;
         if (fn.kind === "index" && fn.base.kind === "name" && !fn.base.local && fn.key !== null && has(API, fn.base.name) && has(API[fn.base.name], fn.key)) {
           const spec = API[fn.base.name][fn.key];
           if (typeof spec === "string") checkApiCall(`${fn.base.name}.${fn.key}`, spec, args, t);
@@ -1851,10 +1874,10 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
       }
 
       // ----- Aturan profil VynWatch -----
-      if (!globalAssigned.has("draw")) {
+      if (!globalAssigned.has("draw") && !usesNavPage) {
         const l = localCb.draw;
         if (l) add("error", l.line, l.col, "draw() didefinisikan sebagai local; firmware mencari fungsi global — hapus 'local'");
-        else add("error", 1, 1, "Program wajib mendefinisikan fungsi global draw() (function draw() ... end)");
+        else add("error", 1, 1, "Program wajib mendefinisikan fungsi global draw() (function draw() ... end) ATAU mendaftarkan laman dengan nav.page(nama, { draw = ... })");
       }
       for (const name of Object.keys(CALLBACKS)) {
         if (name !== "draw" && localCb[name] && !globalAssigned.has(name))
@@ -1867,7 +1890,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
           if (!d.vararg && d.params > exp.length)
             add("warning", d.line, d.col, `${name}(${exp.join(", ")}) hanya menerima ${exp.length} argumen; parameter lain selalu nil`);
         } else if (/^on_/.test(name)) {
-          add("warning", d.line, d.col, `'${name}' bukan callback yang dikenal firmware (on_touch, on_sw, on_swipe, on_encoder, on_text, on_pointer, on_resize) dan tidak akan dipanggil`);
+          add("warning", d.line, d.col, `'${name}' bukan callback yang dikenal firmware (on_touch, on_sw, on_swipe, on_encoder, on_text, on_pointer, on_resize, on_back) dan tidak akan dipanggil; callback per laman ditulis di dalam tabel nav.page`);
         }
       }
       const seen = new Set();
@@ -2112,8 +2135,6 @@ local load, type, tostring, tonumber = load, type, tostring, tonumber
 -- Anggaran instruksi seperti budgetHook di firmware: 30.000 instruksi per panggilan, diperiksa tiap 1.000
 local BUDGET, left = 30000, 0
 local function onbudget() left = left - 1000; if left <= 0 then error("instruction budget exceeded", 2) end end
-function __run(src) local f, e = load(src, "=app", "t"); if not f then error(e, 0) end left = BUDGET; sethook(onbudget, "", 1000); f(); sethook() end
-function __call(name, ...) local f = _G[name]; if type(f) ~= "function" then return false end left = BUDGET; sethook(onbudget, "", 1000); f(...); sethook(); return true end
 local mtype, toint = math.type, math.tointeger
 local function numstr(v) if type(v) == "number" then return tostring(v) end return v end   -- seperti lua_tolstring: 3.0 -> "3.0"
 -- DISPLAY v2: permukaan RGB di antara bar judul sistem 24 px dan bar navigasi 24 px: 320x192 (landscape) atau 240x272 (potret) -- width()/height() mengikuti orientasi. Warna = 0xRRGGBB; argumen warna opsional di akhir (default = warna pena).
@@ -2716,7 +2737,217 @@ device = { battery = function() local d = rd("power.battery"); return d and d.pe
 rgb = { set = function(r, g, b) rd("indicator.rgb", { r = tonumber(r), g = tonumber(g), b = tonumber(b) }) end,
   auto = function() rd("indicator.rgb", { auto = true }) end }
 keyboard = { request = H.kbreq }
-app = { id = H.appid, name = H.appname, keep_alive = H.keep }
+-- ===== NAV (nav.*): laman + stack riwayat, cermin blok NAV di app_lua.cpp (firmware 20.0.0) =====
+-- Tiap laman punya handler sendiri (draw, on_enter, on_leave, on_back, on_pointer, on_touch, on_sw, on_swipe, on_encoder, on_text, on_resize) dan aturan Back (back = "pop"|"exit"|"ignore"|"<laman>").
+-- Callback dipanggil ke handler laman AKTIF; bila laman tidak punya, jatuh ke fungsi global (aplikasi lama tanpa nav.page berjalan persis seperti dulu).
+local error, pcall, type, ipairs, tostring, ssub = error, pcall, type, ipairs, tostring, string.sub
+local tfmt = string.format
+local NSTACK, NPAGES, NNAME = 12, 32, 16
+local pages, pcount, pfirst = {}, 0, ""
+local stack, depth = {}, 0            -- stack[i] = { name, params, portrait }
+local nest, leaving = 0, false
+local scrW, scrH, scrPort = screen.width, screen.height, screen.is_portrait
+local function nerr(m) error(m, 0) end
+local function argerr(i, fn, m) error(tfmt("bad argument #%d to '%s' (%s)", i, fn, m), 0) end
+local function checkstr(v, i, fn)
+  if type(v) == "number" then v = tostring(v) end   -- luaL_checklstring menerima angka
+  if type(v) ~= "string" then argerr(i, fn, "string expected, got " .. (v == nil and "no value" or type(v))) end
+  return v
+end
+local function checkname(v, i, fn)
+  v = checkstr(v, i, fn)
+  if #v < 1 or #v > NNAME then argerr(i, fn, "page name must be 1..16 characters") end
+  if v:find("[^%w_%.%-]") then argerr(i, fn, "page name: letters, digits, _ - . only") end
+  return v
+end
+local function gethandler(name, field)
+  local pg = pages[name]
+  local h = pg and pg[field]
+  if type(h) == "function" then return h end
+  return nil
+end
+local function refreshptr()   -- on_pointer laman aktif (atau global) menentukan apakah sentuhan mentah diteruskan
+  local has
+  if depth > 0 and gethandler(stack[depth].name, "on_pointer") then has = true else has = type(_G.on_pointer) == "function" end
+  H.setptr(has)
+end
+local function guard()
+  if leaving then nerr("cannot navigate inside on_leave") end
+  if nest >= 8 then nerr("navigation loop (on_enter keeps navigating)") end
+end
+local function pagecall(f, isleaving, ...)
+  if isleaving then leaving = true end
+  local ok, e = pcall(f, ...)
+  if isleaving then leaving = false end
+  if not ok then nest = nest - 1; error(e, 0) end
+end
+local function leavetop(reason)
+  if depth <= 0 then return end
+  local h = gethandler(stack[depth].name, "on_leave")
+  if h then pagecall(h, true, reason) end
+end
+local function entertop(reason, result)
+  if depth <= 0 then return end
+  local f = stack[depth]
+  local name, params, leftport = f.name, f.params, f.portrait
+  if reason == "back" and leftport ~= scrPort() then   -- orientasi berganti selagi laman ini tertutup
+    local hr = gethandler(name, "on_resize")
+    if hr then pagecall(hr, false, scrW(), scrH(), scrPort() and "portrait" or "landscape") end
+  end
+  local he = gethandler(name, "on_enter")
+  if he then pagecall(he, false, params, reason, result) end
+end
+local function pageexists(n) return pages[n] ~= nil end
+local function pushframe(name, params) depth = depth + 1; stack[depth] = { name = name, params = params, portrait = scrPort() } end
+local function droptop() if depth <= 0 then return end stack[depth] = nil; depth = depth - 1 end
+local function unknown(n) nerr(tfmt("unknown page '%s' (register it with nav.page)", n)) end
+local function doreset(name, params, reason)
+  guard()
+  if not pageexists(name) then unknown(name) end
+  nest = nest + 1
+  if depth > 0 then leavetop("reset") end
+  while depth > 0 do droptop() end
+  pushframe(name, params); refreshptr(); entertop(reason, nil)
+  nest = nest - 1
+end
+local function dopush(name, params)
+  guard()
+  if not pageexists(name) then unknown(name) end
+  if depth >= NSTACK then nerr(tfmt("page stack full (max %d)", NSTACK)) end
+  nest = nest + 1
+  if depth > 0 then stack[depth].portrait = scrPort(); leavetop("push") end
+  pushframe(name, params); refreshptr(); entertop("push", nil)
+  nest = nest - 1
+end
+local function doreplace(name, params)
+  if depth == 0 then doreset(name, params, "start"); return end
+  guard()
+  if not pageexists(name) then unknown(name) end
+  nest = nest + 1
+  leavetop("replace"); droptop(); pushframe(name, params); refreshptr(); entertop("replace", nil)
+  nest = nest - 1
+end
+local function dopop(result)
+  guard()
+  if depth <= 1 then return false end
+  nest = nest + 1
+  leavetop("pop"); droptop(); refreshptr(); entertop("back", result)
+  nest = nest - 1
+  return true
+end
+local function dopopto(name, inclusive, result)
+  guard()
+  local target = 0
+  for i = depth, 1, -1 do if stack[i].name == name then target = i; break end end
+  if target == 0 then return false end
+  local keep = inclusive and target - 1 or target   -- jumlah laman yang tetap di stack
+  if keep < 1 or keep >= depth then return false end
+  nest = nest + 1
+  leavetop("pop")
+  while depth > keep do droptop() end
+  refreshptr(); entertop("back", result)
+  nest = nest - 1
+  return true
+end
+-- Back sistem: 0 = ditangani di dalam aplikasi, 1 = aplikasi harus ditutup (CLOSE)
+local function doback()
+  if depth <= 0 then return 1 end
+  local cur = stack[depth].name
+  local policy, overridden = "pop", false
+  local ob = gethandler(cur, "on_back")
+  if ob then
+    local r = ob()
+    if r == true then return 0 end                  -- true = sudah ditangani
+    if type(r) == "string" then                     -- string = aturan sesaat
+      if #r < 1 or #r > NNAME then nerr("on_back: invalid back rule") end
+      policy, overridden = r, true
+    end
+  end
+  if not overridden then
+    local pg = pages[cur]
+    local b = pg and pg.back
+    if type(b) == "string" then
+      if #b < 1 or #b > NNAME then nerr(tfmt("page '%s': invalid back rule", cur)) end
+      policy = b
+    end
+  end
+  if policy == "ignore" then return 0 end
+  if policy == "exit" then return 1 end
+  if policy == "pop" then if dopop(nil) then return 0 end return 1 end   -- laman akar: keluar
+  if policy == cur then return 0 end
+  for i = 1, depth - 1 do if stack[i].name == policy then dopopto(policy, false, nil); return 0 end end
+  doreplace(policy, nil)
+  return 0
+end
+nav = {
+  page = function(name, t)
+    name = checkname(name, 1, "page")
+    if name == "pop" or name == "exit" or name == "ignore" then argerr(1, "page", "page name is reserved (pop/exit/ignore)") end
+    if type(t) ~= "table" then argerr(2, "page", "table expected, got " .. (t == nil and "no value" or type(t))) end
+    if type(t.draw) ~= "function" then nerr(tfmt("nav.page('%s'): 'draw' function is required", name)) end
+    for _, f in ipairs({ "on_enter", "on_leave", "on_back", "on_pointer", "on_touch", "on_sw", "on_swipe", "on_encoder", "on_text", "on_resize" }) do
+      local v = t[f]
+      if v ~= nil and type(v) ~= "function" then nerr(tfmt("nav.page('%s'): '%s' must be a function", name, f)) end
+    end
+    for _, f in ipairs({ "title", "back" }) do
+      local v = t[f]
+      if v ~= nil and type(v) ~= "string" then nerr(tfmt("nav.page('%s'): '%s' must be a string", name, f)) end
+    end
+    if pageexists(name) then nerr(tfmt("page '%s' is already registered", name)) end
+    if pcount >= NPAGES then nerr(tfmt("too many pages (max %d)", NPAGES)) end
+    pages[name] = t
+    if pcount == 0 then pfirst = name end
+    pcount = pcount + 1
+  end,
+  start = function(n, p) doreset(checkname(n, 1, "start"), p, "start") end,
+  reset = function(n, p) doreset(checkname(n, 1, "reset"), p, "reset") end,
+  push = function(n, p) dopush(checkname(n, 1, "push"), p) end,
+  replace = function(n, p) doreplace(checkname(n, 1, "replace"), p) end,
+  pop = function(r) return dopop(r) end,
+  pop_to = function(n, incl, r) return dopopto(checkname(n, 1, "pop_to"), incl and true or false, r) end,
+  back = function() local r = doback(); if r == 1 then H.navexit() end return r == 0 end,
+  exit = function() H.navexit() end,
+  current = function() if depth <= 0 then return nil end return stack[depth].name, stack[depth].params end,
+  params = function() if depth <= 0 then return nil end return stack[depth].params end,
+  depth = function() return depth end,
+  stack = function() local t = {} for i = 1, depth do t[i] = stack[i].name end return t end,
+  can_back = function() return depth > 1 end,
+  has = function(n) return pageexists(checkstr(n, 1, "has")) end,
+  in_stack = function(n) n = checkstr(n, 1, "in_stack"); for i = 1, depth do if stack[i].name == n then return true end end return false end }
+-- Dipanggil simulator (disembunyikan dari program): memuat program, memanggil callback, Back sistem, judul laman, info laman
+function __run(src)
+  local f, e = load(src, "=app", "t"); if not f then error(e, 0) end
+  left = BUDGET; sethook(onbudget, "", 1000); f()
+  if pcount > 0 and depth == 0 then left = BUDGET; doreset(pfirst, nil, "start") end   -- tanpa nav.start: laman pertama yang didaftarkan jadi akar
+  refreshptr()
+  sethook()
+end
+function __call(name, ...)
+  local f
+  if depth > 0 and ssub(name, 1, 2) ~= "__" then f = gethandler(stack[depth].name, name) end   -- mode nav: handler laman aktif; tidak ada -> fungsi global
+  if not f then f = _G[name] end
+  if type(f) ~= "function" then return false end
+  left = BUDGET; sethook(onbudget, "", 1000); f(...); sethook(); return true
+end
+function __back()   -- appLuaBack(): 0 = ditangani aplikasi, 1 = tutup (CLOSE); aplikasi lama: on_back() global (true = ditangani)
+  left = BUDGET; sethook(onbudget, "", 1000)
+  local r
+  if depth > 0 then r = doback()
+  else
+    local f = _G.on_back
+    if type(f) ~= "function" then r = 1 elseif f() then r = 0 else r = 1 end
+  end
+  sethook(); return r
+end
+function __navtitle()   -- navCurrentTitle(): judul laman aktif untuk bar atas (nil = pakai nama aplikasi)
+  if depth <= 0 then return nil end
+  local pg = pages[stack[depth].name]
+  local t = pg and pg.title
+  if type(t) == "string" then return t end
+  return nil
+end
+function __navinfo() return pcount .. "|" .. (depth > 0 and stack[1].name or "") end
+app = { id = H.appid, name = H.appname, keep_alive = H.keep, exit = function() H.navexit() end }
 -- dibuang firmware (removeGlobal): dofile loadfile load collectgarbage print warn rawset setmetatable getmetatable
 for _, n in ipairs({"load","loadstring","loadfile","dofile","require","io","os","package","coroutine","debug","collectgarbage","print","warn","rawset","setmetatable","getmetatable"}) do _G[n] = nil end
 string.dump = nil
@@ -2998,7 +3229,7 @@ function __gc() collect(); collect() end
     const appBegin = () => {                         // = appFrameBegin() + appLuaDraw() di firmware: permukaan HITAM (di dalam aplikasi tidak ada wallpaper), bar judul, bar navigasi, lalu draw()
       gBuf = rgbBuf; gW = LW; rgbBuf.fill(0xFF000000); gOy = 0; gLim = TOP;
       gfill(0, 0, LW, TOP, c565(0x080808)); ghl(0, TOP - 1, LW, c565(0x00FFFF));
-      gtext(8, 4, $("name").value.trim().slice(0, Math.min(20, Math.floor((LW - 8 - 36) / 12))), c565(0x00FFFF), 2);   // judul dipotong agar tidak menabrak tombol x (huruf ukuran 2 = 12 px)
+      gtext(8, 4, navTitle().slice(0, Math.min(20, Math.floor((LW - 8 - 36) / 12))), c565(0x00FFFF), 2);   // judul dipotong agar tidak menabrak tombol x (huruf ukuran 2 = 12 px)
       gline(LW - 24, 6, LW - 12, 18, c565(0xFF0000)); gline(LW - 12, 6, LW - 24, 18, c565(0xFF0000));
       gOy = NAVT; gLim = NAVH;                         // bar navigasi bawah (24 baris terbawah): kosong, handle + tombol rotate digambar navDraw()
       gfill(0, 0, LW, NAVH, c565(0x080808)); ghl(0, 0, LW, c565(0x00FFFF));
@@ -3588,12 +3819,26 @@ function __gc() collect(); collect() end
     const call = (name, ...a) => {   // __call (Lua) mencari fungsi global saat dipanggil, seperti firmware
       if (!running || !disp || kbOpen) return true;
       const r = disp(name, ...a);
+      if (navExitReq) { navExitReq = false; navClose("Aplikasi meminta keluar (nav.exit / app.exit / Back di laman akar)"); return r; }   // appLuaTakeExitRequest() -> CLOSE
       if (gcFn && (++callN >= 40 || (eng && eng.global.getMemoryUsed() > gcMark))) {
         callN = 0; try { gcFn(); gcMark = eng.global.getMemoryUsed() + GC_SLACK; } catch (e) {}
       }
       return r;
     };
     const touchAct = () => { lastAct = performance.now(); };
+    const navClose = msg => { say("⏏ " + msg + ": program ditutup (CLOSE)."); stop(); };
+    // Back sistem (kiri kotak navigasi): appLuaBack() -> aturan Back laman aktif + stack riwayat; 0 = ditangani aplikasi, 1 = CLOSE
+    const navBack = () => {
+      if (!running || kbOpen || !backFn) return;
+      let r; try { r = backFn(); } catch (e) { fail(e); return; }
+      if (r === 1 || navExitReq) { navExitReq = false; navClose("Navigasi: Back"); }
+      else say("Navigasi: Back ditangani di dalam aplikasi (pindah laman / on_back / ignore); aplikasi tetap berjalan.");
+    };
+    const navTitle = () => {   // judul bar atas = title laman aktif (nav.page), ASCII saja; kosong -> nama aplikasi
+      let t = ""; try { t = navTitleFn ? navTitleFn() : ""; } catch (e) {}
+      t = typeof t === "string" ? t.replace(/[^\x20-\x7E]/g, "").trim() : "";
+      return t || $("name").value.trim();
+    };
     const guard = fn => { try { fn(); } catch (e) { fail(e); } };
     const G = { last: -1, t: 0, dir: 0, steps: 0, trig: 0 };   // sama seperti readTouchGestures(): usapan harus menyapu 3 pad bersebelahan
     const gesture = (p, t) => {
@@ -3722,6 +3967,7 @@ function __gc() collect(); collect() end
     // Bar navigasi (24 px terbawah, baris 216..239) kosong kecuali kotak navigasi: seret ke atas = Home, kiri = Back, kanan = Recents.
     // Bar judul (24 px teratas): hanya hiasan -- tombol x tidak berfungsi (firmware: keluar aplikasi lewat handle navigasi); tahan SW milik aplikasi.
     // Tombol rotate (kanan bar navigasi): lepas di dalam tombol = putar landscape <-> potret; aplikasi menerima on_resize(width, height, orientation).
+    let navExitReq = false, navTitleFn = null, backFn = null, navInfoFn = null;   // nav.exit / app.exit / nav.back di laman akar; fungsi Lua tersembunyi (__navtitle, __back, __navinfo)
     let hasPtrCb = false, ptrReq = -1e9, ptrDownApp = false, ptrX = 0, ptrY = 0;
     const NAV = { drag: false, dx: 0, dy: 0 };   // kotak navigasi: zona sentuh = lcdNavZoneP di INO (104 px di tengah, y >= tinggi layar - 28): landscape x 108..211 / potret x 68..171
     const ROT = { down: false, inside: false };  // tombol rotate (lcdRotZoneP: x >= lebar - 52, y >= tinggi - 28); menang atas handle navigasi
@@ -3768,7 +4014,8 @@ function __gc() collect(); collect() end
       if (mode === "rot") { const inside = ROT.inside; ROT.down = ROT.inside = false; if (inside && running && !rotBusy) rotate(); }   // lepas di tombol rotate = putar orientasi
       else if (mode === "nav") {   // lepas kotak: atas = Home, kiri = Back, kanan = Recents (di perangkat: Back = Close, Home/Recents = Suspend; di simulator semuanya menghentikan program)
         const q = opos(e), act = navPick(q.x - P.sx, q.y - P.sy); NAV.drag = false; NAV.dx = NAV.dy = 0;
-        if (act && running) { say(act === 2 ? "Navigasi: Back (di perangkat = Close aplikasi): program ditutup." : act === 1 ? "Navigasi: Home (di perangkat = Suspend ke Home): program dihentikan." : "Navigasi: Recents (di perangkat = Suspend lalu buka Recents): program dihentikan."); stop(); }
+        if (act === 2 && running) navBack();   // Back: laman sebelumnya / on_back / ignore / keluar, sesuai nav.page (aplikasi lama: on_back() global, selain itu CLOSE)
+        else if (act && running) { say(act === 1 ? "Navigasi: Home (di perangkat = Suspend ke Home): program dihentikan." : "Navigasi: Recents (di perangkat = Suspend lalu buka Recents): program dihentikan."); stop(); }
       }
       else if (mode === "bar") { }
       else if (mode === "title") { }   // firmware: tombol x bar judul tidak lagi berfungsi (keluar lewat handle navigasi)
@@ -4044,6 +4291,8 @@ function __gc() collect(); collect() end
       b64: s => NETX.b64(String(s)),
       unb64: s => NETX.unb64(String(s)),
       keep: () => { keeps++; touchAct(); },
+      navexit: () => { navExitReq = true; },                 // navExitLua: aplikasi minta ditutup (diambil sebagai appLuaTakeExitRequest tiap panggilan)
+      setptr: b => { hasPtrCb = !!b; },                      // navRefreshPointer: on_pointer laman aktif (atau global)
       log: m => say("print: " + m)
     });
     const ledAuto = () => { $("led").style.background = "#222"; $("led").style.boxShadow = "none"; $("ledTxt").textContent = "LED: otomatis"; ledTheme(); };
@@ -4119,7 +4368,7 @@ function __gc() collect(); collect() end
       return m; };
     function stop(quiet) {
       NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false;
-      SPX.cancel(); MICX.cancel(); NETX.cancelAll(); runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
+      SPX.cancel(); MICX.cancel(); NETX.cancelAll(); runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; navExitReq = false; navTitleFn = backFn = navInfoFn = null; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
       if (eng) { try { eng.global.close(); } catch (e) {} eng = null; }
       lockOri = "auto"; syncRotUi(); lockTick();   // program tidak lagi tampil: kunci dilepas, orientasi pilihan pengguna dipulihkan
       ledAuto(); if (!quiet) setState("Berhenti");
@@ -4156,17 +4405,19 @@ function __gc() collect(); collect() end
         gcMark = eng.global.getMemoryUsed() + GC_SLACK;
         if (my !== runId) return;
         const runner = eng.global.get("__run"), dsp = eng.global.get("__call");
-        eng.global.set("__run", undefined); eng.global.set("__call", undefined);   // disembunyikan dari program
+        navTitleFn = eng.global.get("__navtitle"); backFn = eng.global.get("__back"); navInfoFn = eng.global.get("__navinfo");
+        for (const n of ["__run", "__call", "__navtitle", "__back", "__navinfo"]) eng.global.set(n, undefined);   // disembunyikan dari program
         loader.set(93);
         luaPortrait = portrait; disp = dsp; running = true;   // geometri awal sudah benar sejak kode level-atas (applyOrientation di appLuaStart): tanpa on_resize saat mulai
         t0 = lastAct = fT0 = performance.now(); keeps = 0; fN = 0; fMs = 0; G.last = -1;
-        runner(code);
-        if (typeof eng.global.get("draw") !== "function") throw new Error("draw() tidak ditemukan");
-        const cbs = ["on_touch", "on_sw", "on_swipe", "on_encoder", "on_text", "on_pointer", "on_resize"].filter(n => typeof eng.global.get(n) === "function");
-        hasPtrCb = cbs.includes("on_pointer");
+        runner(code);   // kode level-atas; tanpa nav.start, laman pertama yang didaftarkan jadi akar (hasPtrCb diatur navRefreshPointer lewat host.setptr)
+        if (navExitReq) { navExitReq = false; navClose("Aplikasi meminta keluar saat dimuat"); return; }
+        const [nPages, nRoot] = String(navInfoFn()).split("|"), navN = +nPages || 0;
+        if (typeof eng.global.get("draw") !== "function" && !navN) throw new Error("script must define draw() or register pages with nav.page()");
+        const cbs = ["on_touch", "on_sw", "on_swipe", "on_encoder", "on_text", "on_pointer", "on_resize", "on_back"].filter(n => typeof eng.global.get(n) === "function");
         loader.set(98); await loader.done();
         if (my !== runId) return;
-        say(`▶ ${$("name").value.trim() || "Program"} berjalan. Callback: draw${cbs.length ? ", " + cbs.join(", ") : ""}.`);
+        say(`▶ ${$("name").value.trim() || "Program"} berjalan. ${navN ? `Navigasi laman: ${navN} laman terdaftar, akar "${nRoot}".` : "Callback: draw"}${cbs.length ? (navN ? " Callback global: " : ", ") + cbs.join(", ") : ""}.`);
         setState("Berjalan"); lastF = 0; fT0 = performance.now(); raf = requestAnimationFrame(frame);
       } catch (e) { if (my === runId) fail(e); }
     }
@@ -4178,13 +4429,14 @@ function __gc() collect(); collect() end
       if (kbOpen) { kbTick(); if (!kb) return; kbDraw(); blitKb(); return; }   // keyboard terbuka: layar program dijeda, tampilkan keyboard virtual
       lockTick(); if (lockPending()) return;   // aplikasi mengunci orientasi: tahan frame (draw belum dipanggil) sampai putaran selesai, seperti appOrientPending di INO
       // appLuaSetOrientation(): bila orientasi berubah, on_resize(width, height, orientation) dipanggil SEKALI sebelum draw() berikutnya
-      if (luaPortrait !== portrait) { luaPortrait = portrait; guard(() => call("on_resize", LW, AH, portrait ? "portrait" : "landscape")); if (!running) return; }
+      if (luaPortrait !== portrait) { luaPortrait = portrait; if (typeof eng.global.get("on_resize") === "function") guard(() => call("on_resize", LW, AH, portrait ? "portrait" : "landscape")); if (!running) return; }   // firmware (appLuaSetOrientation) hanya memeriksa on_resize GLOBAL; bila ada, dispatch ke handler laman aktif lebih dulu
       try { call("__nppump"); call("__sppump"); } catch (e) { fail(e); return; }   // hasil net.* lalu event speech.* -> callback aplikasi (seperti appLuaNetPump di firmware)
       if (!running) return;
       appBegin();   // appFrameBegin() + appLuaDraw(): permukaan hitam + bar judul sistem, lalu draw()
       if ($("simDev").checked && ts - lastAct > 120000) { say("Tidak ada interaksi 120 dtk: program ditutup (panggil app.keep_alive() agar tetap berjalan)."); stop(); return; }
       const t1 = performance.now();
       try { if (call("draw") === false) throw new Error("draw() tidak ditemukan"); } catch (e) { fail(e); return; }
+      if (!running) return;   // nav.exit() / app.exit() di dalam draw()
       navDraw();   // kotak navigasi sistem di atas bar bawah (firmware: lcdNavDraw)
       blit();
       fN++; fMs += performance.now() - t1;
