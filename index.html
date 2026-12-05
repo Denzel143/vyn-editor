@@ -73,6 +73,7 @@
     .sim-head h2 { margin:0; font-size:20px; flex:1; }
     #simState { font-size:12px; color:var(--sub); }
     #simClose, #simStop, #simReset, #simRotate, #simStoreApply { color:var(--text); background:#34363b; }
+    #simRun[hidden], #simStop[hidden] { display:none !important; }   /* Jalankan/Henti satu slot (toggle) */
     #simRotate:disabled { opacity:.45; cursor:not-allowed; }
     #simClose kbd { margin-left:6px; padding:1px 5px; font:11px ui-monospace, monospace; color:var(--sub); border:1px solid var(--line); border-radius:4px; }
     /* --w: lebar kolom kiri; mengecil mengikuti tinggi layar (rasio tetap) supaya pad, OLED, dan encoder selalu muat tanpa scroll */
@@ -4366,11 +4367,23 @@ function __gc() collect(); collect() end
       if (/not enough memory|memory limit|out of memory/i.test(m)) return "melebihi batas memori interpreter (firmware 512 KiB; simulator memakai ±1,4–1,7× memori per nilai Lua, jadi batasnya sudah dilonggarkan); aplikasi dihentikan";
       if (/unreachable|memory access out of bounds|^abort|RuntimeError/i.test(m)) return "mesin Lua simulator berhenti tak terduga (" + m + "); biasanya akibat memori habis atau rekursi terlalu dalam";
       return m; };
+    // Tombol Jalankan/Henti satu slot: yang tampil mengikuti state (berjalan -> Henti, berhenti -> Jalankan)
+    let active = false;
+    const setActive = on => { active = !!on; $("simRun").hidden = active; $("simStop").hidden = !active; };
+    // Setelah program berhenti, frame terakhir tetap di layar: lukis ulang bar navigasi supaya kotak navigasi kembali ke posisi semula (bukan tertinggal di titik lepas jari)
+    const navRestore = () => {
+      gBuf = rgbBuf; gW = LW; gOy = NAVT; gLim = NAVH;
+      gfill(0, 0, LW, NAVH, c565(0x080808)); ghl(0, 0, LW, c565(0x00FFFF));
+      navDraw(); blit();
+    };
     function stop(quiet) {
+      const wasShown = running && !kbOpen;
+      setActive(false);
       NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false;
       SPX.cancel(); MICX.cancel(); NETX.cancelAll(); runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; navExitReq = false; navTitleFn = backFn = navInfoFn = null; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
       if (eng) { try { eng.global.close(); } catch (e) {} eng = null; }
       lockOri = "auto"; syncRotUi(); lockTick();   // program tidak lagi tampil: kunci dilepas, orientasi pilihan pengguna dipulihkan
+      if (wasShown) { try { navRestore(); } catch (e) {} }
       ledAuto(); if (!quiet) setState("Berhenti");
     }
     function fail(e) {
@@ -4381,7 +4394,7 @@ function __gc() collect(); collect() end
       const code = editor.getRaw(), c = checkLua(code);
       if (!c.ok) { say("✗ Verifikasi gagal, tidak dijalankan: " + c.msg, true); return; }
       try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
-      stop(true); resetInput(); const my = runId; logEl.textContent = ""; setState(""); loader.start();
+      stop(true); setActive(true); resetInput(); const my = runId; logEl.textContent = ""; setState(""); loader.start();
       try {
         const f = await loadLua(p => { if (my === runId) loader.set(p); });
         if (my !== runId) return;
@@ -4466,7 +4479,8 @@ function __gc() collect(); collect() end
     window.addEventListener("orientationchange", () => setTimeout(() => { if (isOpen) sizeStrip(); }, 200));
     $("simTheme").addEventListener("change", () => { setTheme(+$("simTheme").value); if (!running) idle(); });
     $("simRun").addEventListener("click", run);
-    $("simStop").addEventListener("click", () => { stop(); say("■ Dihentikan."); });
+    $("simStop").addEventListener("click", () => { if (!active) return; stop(); say("■ Dihentikan."); });
+    setActive(false);
     $("simReset").addEventListener("click", () => { editor.session.setValue(DEFAULT_CODE); });
     $("simStoreApply").addEventListener("click", storeLoad);
     // ---------- Orientasi: landscape <-> potret (lcdOrient di INO; tersimpan seperti prefs "lcdori") ----------
