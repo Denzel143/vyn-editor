@@ -3063,7 +3063,7 @@ function __gc() collect(); collect() end
       const RATE = 8000, CAP = 2 * RATE, SEPC = "\x1f", HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
       const ring = new Int16Array(CAP);
       let active = false, total = 0, readSeq = 0, lost = 0, lostPending = 0, level = 0, mode = "", gen = 0, synth = 0;
-      let ctx = null, proc = null, src = null, stream = null, sr = null, srOn = false, finals = [], flushWait = null;
+      let ctx = null, proc = null, src = null, stream = null, sr = null, srOn = false, finals = [], flushWait = null, wd = 0, lastCb = 0;
       const put = v => { ring[total % CAP] = v; total++; if (total - readSeq > CAP) { readSeq++; lost++; lostPending++; } };   // ring penuh: sampel TERTUA terbuang
       function pushBlock(out, lv) {
         if (!out.length) return;
@@ -3071,7 +3071,7 @@ function __gc() collect(); collect() end
         level = lv !== undefined ? Math.round(lv) : Math.min(100, Math.round(Math.sqrt(s2 / out.length) / 150));
       }
       function teardown() {
-        active = false; gen++; clearInterval(synth); synth = 0; level = 0;
+        active = false; gen++; clearInterval(synth); synth = 0; clearInterval(wd); wd = 0; level = 0;
         try { if (proc) { proc.onaudioprocess = null; proc.disconnect(); } } catch (e) {}
         try { if (src) src.disconnect(); } catch (e) {}
         try { if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {}
@@ -3097,12 +3097,13 @@ function __gc() collect(); collect() end
           const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
           if (g !== gen || !active) { s.getTracks().forEach(t => t.stop()); return; }
           const AC = window.AudioContext || window.webkitAudioContext;
-          ctx = new AC(); try { await ctx.resume(); } catch (e) {}
+          ctx = new AC(); try { await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 1000))]); } catch (e) {}
           if (g !== gen || !active) { s.getTracks().forEach(t => t.stop()); try { ctx.close(); } catch (e) {} ctx = null; return; }
           stream = s; src = ctx.createMediaStreamSource(s); proc = ctx.createScriptProcessor(2048, 1, 1);
           const step = ctx.sampleRate / RATE; let pos = 0, sum = 0, cnt = 0;
           proc.onaudioprocess = e => {
             if (g !== gen || !active) return;
+            lastCb = performance.now();
             const d = e.inputBuffer.getChannelData(0), out = [];
             for (let i = 0; i < d.length; i++) {
               sum += d[i]; cnt++; pos += 1;
@@ -3112,7 +3113,20 @@ function __gc() collect(); collect() end
           };
           const mute = ctx.createGain(); mute.gain.value = 0;   // ScriptProcessor hanya berjalan bila tersambung ke tujuan; dibisukan agar tidak terdengar
           src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-          clearInterval(synth); synth = 0; mode = "real";
+          clearInterval(synth); synth = 0; mode = "real"; lastCb = performance.now();
+          // watchdog: AudioContext bisa tetap "suspended" (kebijakan autoplay) -> mikrofon tampak menyala tetapi tidak ada blok audio yang diproses
+          const kick = () => { try { if (ctx && ctx.state !== "running") ctx.resume(); } catch (e) {} };
+          const onGesture = () => kick();
+          document.addEventListener("pointerdown", onGesture, { once: true }); document.addEventListener("keydown", onGesture, { once: true });
+          let warned = false;
+          clearInterval(wd);
+          wd = setInterval(() => {
+            if (g !== gen || !active) { clearInterval(wd); wd = 0; return; }
+            if (performance.now() - lastCb > 1000) {
+              kick();
+              if (!warned && performance.now() - lastCb > 2500) { warned = true; say("🎙 mic: mikrofon menyala tetapi belum ada audio masuk (AudioContext: " + (ctx ? ctx.state : "-") + "). Klik/ketuk halaman sekali, atau periksa apakah aplikasi lain memakai mikrofon.", true); }
+            } else if (warned) { warned = false; say("🎙 mic: audio mengalir lagi."); }
+          }, 500);
           startRecognizer(g);
           say("🎙 mic: mikrofon browser dipakai (diturunkan ke 8000 Hz, mono, int16).");
         } catch (e) { if (g === gen) { mode = "synth"; say("🎙 mic: mikrofon browser tidak tersedia (" + (e && e.name ? e.name : e) + "); aliran disintesis dari slider \"mic level\". speech.transcribe tidak akan menemukan ucapan.", true); } }
@@ -3124,6 +3138,7 @@ function __gc() collect(); collect() end
       };
       return {
         hasReal: () => mode === "real",
+        level: () => active ? level : null,   // level aktual aliran (mikrofon asli atau sintesis), null bila tidak aktif
         lang: () => (sr && sr.lang) || navigator.language || "en",
         start() {
           const E = (c, s, m) => [c, s, m].join(SEPC);
@@ -3985,7 +4000,7 @@ function __gc() collect(); collect() end
         beep(f, d, .05); $("buzTxt").textContent = `Buzzer: ${Math.round(f)} Hz, ${Math.round(d)} ms`;
       },
       imu: imuAt,   // string ber-desimal -> Lua tonumber() = float, seperti float firmware
-      battery: () => Math.round(val("bat")), temp: () => val("temp").toFixed(2), mic: () => Math.round(val("mic")),
+      battery: () => Math.round(val("bat")), temp: () => val("temp").toFixed(2), mic: () => { const l = MICX.level(); return l === null ? Math.round(val("mic")) : l; },
       time: i => { const t = nowParts(); return t ? t[i - 1] : undefined; },
       rgb: (r, g, b) => {
         for (const [v, n, ix] of [[r, "red", 1], [g, "green", 2], [b, "blue", 3]]) { const x = NI(v, "rgb.set", ix); if (x < 0 || x > 255) throw argErr("rgb.set", ix, `${n} must be 0..255`); }
