@@ -623,7 +623,7 @@ aside h2 small{font-size:12px;font-weight:500;color:var(--sub);margin-left:6px}
 #authGate{position:fixed;inset:0;z-index:10001;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(10,10,12,.9);backdrop-filter:blur(10px)}
 #authGate[hidden],#authOut[hidden]{display:none}
 #authErr{min-height:20px;margin-top:10px;font-size:13px;color:var(--warn)}
-body.locked>main,body.locked>aside,body.locked>header{filter:blur(6px);pointer-events:none}
+body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
 @media(max-width:850px){
   body{padding-bottom:92px}
   aside{position:fixed;left:0;right:0;top:auto;bottom:0;width:100%;height:min(78dvh,620px);z-index:60;border-radius:20px 20px 0 0;
@@ -687,78 +687,157 @@ body.locked>main,body.locked>aside,body.locked>header{filter:blur(6px);pointer-e
     .gr[data-d="nw"] { left:0; top:0; width:12px; height:12px; cursor:nwse-resize; } .gr[data-d="se"] { right:0; bottom:0; width:12px; height:12px; cursor:nwse-resize; }
     .gr[data-d="ne"] { right:0; top:0; width:12px; height:12px; cursor:nesw-resize; } .gr[data-d="sw"] { left:0; bottom:0; width:12px; height:12px; cursor:nesw-resize; }
 
-    /* ===== Split workspace layout ===== */
-    :root { --tb-h:52px; }
-    html body { display:block; max-width:none; margin:0; padding:0; height:100vh; height:100dvh; overflow:hidden; }
-    #topbar { position:relative; z-index:56; display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-height:52px; padding:8px 12px; background:#17181b; border-bottom:1px solid var(--line); }
-    #topbar .brand { font-weight:700; font-size:15px; margin-right:4px; white-space:nowrap; }
-    #topbar select { width:auto; padding:7px 10px; font-size:13px; border-radius:8px; }
-    #topbar button { margin:0; padding:8px 12px; font-size:13px; white-space:nowrap; }
-    #topbar #agOpen, #topbar #dbFab { margin:0; }
-    #draftInfo { flex:1 1 120px; min-width:0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    #dbFab { display:inline-flex !important; position:static !important; inset:auto !important; align-items:center; gap:6px; border-radius:10px !important; box-shadow:none !important; padding:8px 12px !important; color:var(--text); background:#34363b; }
-    #ws { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; padding:12px; height:calc(100vh - var(--tb-h)); height:calc(100dvh - var(--tb-h)); min-height:0; }
-    #editorPane, #rightCol { min-width:0; min-height:0; display:flex; flex-direction:column; }
-    #editorPane { border:1px solid var(--line); border-radius:14px; background:var(--card); overflow:hidden; }
-    #paneApp, #paneFace { flex:1; min-height:0; display:flex; flex-direction:column; }
-    body:not(.mode-face) #paneFace, body.mode-face #paneApp { display:none; }
-    #codeEditor, #fEditor { flex:1 1 0; height:auto; width:100%; border:0; border-radius:0; min-height:0; }
-    #tabText { flex:1; min-height:0; display:flex; flex-direction:column; }
-    #vSec { flex:1; min-height:0; overflow:auto; padding:12px; }
-    #vSec:not(.vfocus):not([hidden]) { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"cv cv" "tool tool" "opts opts" "info info" "pal pal" "prop ls"; }
-    #vSec:not(.vfocus) #vPal { max-height:200px; }
-    #idScroll { flex:1 1 auto; min-height:0; overflow:auto; }
-    #idScroll section { margin-top:0; }
-    #idScroll section + section { margin-top:12px; }
-    #simEntry, #fvOpen, #aZip, #fZip, #clearApp ~ #aZip { display:none !important; }
-    #rightCol.dock-top #idScroll, #rightCol.dock-bottom #idScroll { flex:0 0 50%; }
-    #rightCol.dock-top #idScroll { margin-top:auto; }
-    /* database drawer (all widths) */
-    #dbPanel { position:fixed; top:var(--tb-h); right:0; bottom:0; left:auto; width:min(360px,100%); height:auto; z-index:62; border-radius:14px 0 0 14px; transform:translateX(105%); visibility:hidden; transition:transform .3s cubic-bezier(.2,.8,.2,1), visibility 0s .3s; }
-    #dbPanel.open { transform:none; visibility:visible; transition:transform .3s cubic-bezier(.2,.8,.2,1), visibility 0s; box-shadow:-20px 0 60px -20px #000d; }
-    #dbScrim { display:block; position:fixed; inset:var(--tb-h) 0 0 0; z-index:55; background:rgba(8,8,10,.6); opacity:0; pointer-events:none; transition:opacity .25s; }
-    #dbScrim.show { opacity:1; pointer-events:auto; }
-    /* overlays (simulator / preview / agent) start below the toolbar so its toggles stay reachable */
-    #simOverlay, #fvOverlay, #agOverlay { inset:var(--tb-h) 0 0 0; --vh:calc(100vh - var(--tb-h)); }
-    @supports (height:100dvh) { #simOverlay, #fvOverlay, #agOverlay { --vh:calc(100dvh - var(--tb-h)); } }
-    @media(max-width:850px) {
-      html body { height:auto; overflow:auto; }
-      #topbar { position:sticky; top:0; }
-      #ws { grid-template-columns:1fr; height:auto; }
-      #editorPane { height:62vh; height:62dvh; }
-      #idScroll { overflow:visible; }
-    }
-    /* docked / detachable guide */
-    #gdSel { width:auto; padding:3px 6px; font-size:12px; border-radius:6px; }
-    #gdWin.docked { border-radius:14px; box-shadow:none; min-width:0; min-height:0; }
-    #gdWin.docked .gr, #gdWin.docked #gdMin { display:none; }
-    #gdDrop { position:fixed; z-index:59; display:none; border:2px dashed var(--accent); background:rgba(84,215,201,.12); border-radius:14px; pointer-events:none; }
+/* ===================================================================
+   LAYOUT BARU: topbar + editor (kiri 50%) + identitas (kanan 50%)
+   =================================================================== */
+html, html body { height:100%; }
+html body { display:flex; flex-direction:column; max-width:none; margin:0; padding:0; gap:0; overflow:hidden; align-items:stretch; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+#topbar { position:relative; z-index:58; flex:none; display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 12px; padding-top:max(8px, env(safe-area-inset-top)); background:var(--card); border-bottom:1px solid var(--line); }
+#topbar .tb-l { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#topbar .tb-r { margin-left:auto; display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+#topbar .mtabs { margin:0; }
+#topbar .mtab { flex:0 0 auto; }
+#topbar select { width:auto; padding:8px 10px; font-size:13px; }
+#topbar #draftInfo { flex:1 1 120px; min-width:0; margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
+#topbar .tbtn, #topbar #agOpen { margin:0; flex:none; padding:8px 12px; font-size:13px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+#topbar #agOpen { color:var(--accent); background:#2b2d31; }
+#topbar .tbtn.on { background:var(--accent); color:#111214; }
+#topbar .tbtn.dim { opacity:.45; cursor:not-allowed; }
+#topbar #dbFab { position:static; display:inline-flex; border-radius:10px; box-shadow:none; padding:8px 12px; }
+#topbar #dbFab b { font-weight:700; background:rgba(0,0,0,.25); border-radius:999px; padding:0 7px; font-size:11px; }
+#topbar #dbFab b:empty { display:none; }
+#topbar #dbFab.on b { background:rgba(0,0,0,.18); }
+#topbar [hidden], #zipProxy { display:none !important; }
+
+#ws { flex:1 1 0; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; padding:12px; padding-left:max(12px, env(safe-area-inset-left)); padding-right:max(12px, env(safe-area-inset-right)); padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+#edPane, #idPanel { margin:0; border:1px solid var(--line); border-radius:18px; background:var(--card); min-height:0; min-width:0; }
+#edPane { display:flex; flex-direction:column; padding:12px; overflow:hidden; }
+#edLua, #edFace { flex:1 1 0; min-height:0; display:flex; flex-direction:column; gap:8px; }
+#edLua[hidden], #edFace[hidden] { display:none; }
+.ed-head { display:flex; align-items:center; gap:8px; flex:none; }
+.ed-head b { flex:1; font-size:14px; }
+.ed-head label { margin:0; }
+.ed-head select { width:auto; max-width:60%; padding:6px 8px; font-size:12px; }
+#edPane #codeEditor, #edPane #fEditor { flex:1 1 0; min-height:0; height:auto; width:100%; }
+#tabText { flex:1 1 0; min-height:0; display:flex; flex-direction:column; }
+
+#rightCol { position:relative; min-height:0; min-width:0; display:flex; flex-direction:column; gap:12px; }
+#idPanel { flex:1 1 0; overflow:auto; padding:16px 18px 20px; overscroll-behavior:contain; }
+#idPanel h2 { margin:0 0 4px; font-size:18px; }
+#fForm .grid:has(#fUpload) { grid-template-columns:1fr; }
+#idPanel #tpWrap { margin-top:12px; }
+
+/* panel visual editor di dalam pane kiri: kanvas + tab Elements/Properties/Layers */
+#edPane #vSec:not([hidden]) { display:flex; flex-direction:column; gap:8px; flex:1 1 0; min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 2px 4px; }
+#edPane #vSec .fctl { margin:0; gap:6px 12px; }
+#edPane #vSec #vCv { width:min(100%, calc(40dvh * 148 / 84)); max-width:100%; height:auto; aspect-ratio:148 / 84; align-self:center; touch-action:none; flex:none; }
+#edPane #vSec .vtool .vbtn { flex:1 1 auto; padding:6px 8px; font-size:12px; }
+#edPane #vSec .vinfo { font-size:11px; }
+#edPane #vSec .vptabs { display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding:3px; background:#17181b; border:1px solid var(--line); border-radius:10px; flex:none; }
+#edPane #vSec .vptabs button { margin:0; padding:7px 4px; font-size:12px; color:var(--sub); background:transparent; border-radius:7px; }
+#edPane #vSec .vptabs button.on { color:#111214; background:var(--accent); }
+#edPane #vSec #vPal { display:grid; grid-template-columns:repeat(auto-fill, minmax(84px,1fr)); gap:6px; align-content:start; max-height:none; overflow:visible; }
+#edPane #vSec .vp { width:auto; padding:5px 4px; }
+#edPane #vSec .vth { height:34px; }
+#edPane #vSec .vth canvas { object-fit:contain; max-width:100%; max-height:100%; }
+#edPane #vSec .vcols { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin:0; }
+#edPane #vSec .vcols > div { display:flex; flex-direction:column; min-height:0; }
+#edPane #vSec .vcols h3 { display:none; }
+#edPane #vSec .vgrid { grid-template-columns:minmax(0,.9fr) minmax(0,1fr); gap:5px 8px; }
+#edPane #vSec .vgrid input, #edPane #vSec .vgrid select { min-width:0; }
+#edPane #vSec[data-ptab="pal"] .vcols { display:none; }
+#edPane #vSec:not([data-ptab="pal"]) #vPal { display:none; }
+#edPane #vSec[data-ptab="ls"] .vcols > div:last-child { display:none; }
+#edPane #vSec[data-ptab="insp"] .vcols > div:first-child { display:none; }
+
+/* ===== Database: kartu yang muncul dari tombol (hover / klik) ===== */
+#dbPanel { position:fixed; left:auto; right:auto; top:0; z-index:64; width:min(360px, calc(100vw - 16px)); height:min(560px, calc(100dvh - var(--tbh, 56px) - 20px)); flex-shrink:1;
+  box-shadow:0 24px 70px -18px #000d, 0 0 60px -30px var(--glow, #54d7c9); opacity:0; visibility:hidden; pointer-events:none; transform:translateY(-8px) scale(.98); transform-origin:top right;
+  transition:opacity .16s ease, transform .2s cubic-bezier(.2,.8,.2,1), visibility 0s .2s; }
+#dbPanel.open { opacity:1; visibility:visible; pointer-events:auto; transform:none; transition:opacity .16s ease, transform .2s cubic-bezier(.2,.8,.2,1), visibility 0s; }
+@media (prefers-reduced-motion:reduce) { #dbPanel, #dbPanel.open { transition:none; } }
+body.locked > header { filter:blur(6px); pointer-events:none; }
+
+/* ===== Guide: tab Lua/Watchface, dock ke panel kanan ===== */
+#gdTabs { display:flex; gap:3px; padding:2px; background:#0d1215; border:1px solid var(--line); border-radius:8px; }
+#gdTabs .gt { margin:0; padding:4px 10px; font-size:12px; line-height:1.2; color:var(--sub); background:transparent; border-radius:6px; }
+#gdTabs .gt.on { color:#111214; background:var(--accent); }
+#gdBar .gsp { flex:1; }
+#gdWin .gb[hidden] { display:none; }
+#gdWin.docked { position:relative; left:auto; top:auto; width:auto; height:auto; z-index:auto; flex:1 1 0; min-height:0; min-width:0; box-shadow:none; }
+#gdWin.docked.dock-top { order:-1; }
+#gdWin.docked .gr { display:none; }
+#gdZones { position:fixed; z-index:59; pointer-events:none; display:none; }
+#gdZones.show { display:block; }
+#gdZones i { position:absolute; left:0; right:0; height:50%; display:grid; place-items:center; font:600 13px system-ui; font-style:normal; color:var(--accent); border:2px dashed transparent; border-radius:18px; background:transparent; opacity:.0; transition:opacity .12s, background .12s; }
+#gdZones i[data-z="top"] { top:0; } #gdZones i[data-z="bottom"] { bottom:0; }
+#gdZones.show i { opacity:.55; border-color:var(--accent); }
+#gdZones[data-hot="top"] i[data-z="top"], #gdZones[data-hot="bottom"] i[data-z="bottom"] { opacity:1; background:rgba(84,215,201,.16); }
+
+/* overlay simulator/preview tetap sama; topbar tetap di atasnya agar tombol toggle bisa dipencet lagi */
+@media (min-width:851px) {
+  #simOverlay, #fvOverlay, #agOverlay { padding-top:calc(var(--tbh, 56px) + 8px); }
+}
+
+/* layar sempit: susun vertikal, halaman bisa di-scroll */
+@media (max-width:850px) {
+  html, html body { height:auto; min-height:100%; overflow:visible; }
+  html body { padding:0; }
+  #topbar { position:sticky; top:0; }
+  #topbar #draftInfo { flex-basis:100%; text-align:left; order:3; }
+  #ws { display:flex; flex-direction:column; }
+  #edPane { height:min(72dvh, 640px); flex:none; }
+  #rightCol { flex:none; }
+  #idPanel { overflow:visible; }
+  #dbPanel { height:min(70dvh, 560px); }
+}
+
 </style>
 </head>
-<body>
 <header id="topbar">
-  <span class="brand">VynWatch Creator</span>
-  <select id="modeSel" aria-label="Editor mode"><option value="app">Lua (App/Game)</option><option value="face">Watch Face</option></select>
-  <span id="subWrap" hidden><select id="subSel" aria-label="Watch face editor type"><option value="text">Code editor</option><option value="visual">Visual editor</option></select></span>
+  <div class="tb-l">
+    <div class="mtabs" role="tablist" aria-label="Editor mode">
+      <div class="mtab active" data-main="app" role="tab">Lua</div>
+      <div class="mtab" data-main="face" role="tab">Watchface</div>
+    </div>
+    <select id="subSel" aria-label="Watchface editor view" hidden><option value="text">Text editor</option><option value="visual">Visual editor</option></select>
+  </div>
   <div id="draftInfo" role="status" aria-live="polite"></div>
-  <button type="button" id="tbSim" class="btn-ghost" aria-expanded="false">Show Simulator</button>
-  <button type="button" id="gdOpen" class="btn-ghost" aria-controls="gdWin" aria-expanded="false">Show Guide</button>
-  <button type="button" id="tbDl" class="btn-ghost" disabled>Download ZIP</button>
-  <button type="button" id="tbUp" class="btn-ghost">Upload ZIP</button>
-  <button type="button" id="agOpen">AI Agent</button>
-  <button type="button" id="dbFab" aria-controls="dbPanel" aria-expanded="false">Database <b id="dbFabN"></b></button>
-  <button type="button" id="authOut" class="btn-ghost" hidden>Sign out</button>
-  <div hidden aria-hidden="true">
-    <div class="mtab active" data-main="app"></div><div class="mtab" data-main="face"></div>
-    <div class="stab active" data-sub="text"></div><div class="stab" data-sub="visual"></div>
+  <div class="tb-r">
+    <button type="button" id="dbFab" class="tbtn btn-ghost" aria-controls="dbPanel" aria-expanded="false" aria-haspopup="true">Database <b id="dbFabN"></b></button>
+    <button type="button" id="agOpen" class="tbtn">AI Agent</button>
+    <button type="button" id="pvToggle" class="tbtn btn-ghost" aria-pressed="false"><span>Simulator</span></button>
+    <button type="button" id="gdOpen" class="tbtn btn-ghost" aria-controls="gdWin" aria-expanded="false">Show Guide</button>
+    <button type="button" id="tbZip" class="tbtn btn-ghost" title="Download ZIP package">&#8681; Download ZIP</button>
+    <button type="button" id="tbUp" class="tbtn btn-ghost" title="Import ZIP package">&#8679; Upload ZIP</button>
+    <button type="button" id="authOut" class="tbtn btn-ghost" hidden>Sign out</button>
+  </div>
+  <div id="zipProxy" hidden>
+    <input id="packageFile" type="file" accept=".zip,application/zip">
+    <input id="fPackage" type="file" accept=".zip,application/zip">
+    <button id="aZip" type="button" disabled>Download ZIP package</button>
+    <button id="fZip" type="button" disabled>Download ZIP package</button>
+    <button type="button" id="simOpen">Open simulator</button>
+    <button type="button" id="fvOpen">Open preview</button>
   </div>
 </header>
+<h1 class="sr">VynWatch Creator</h1>
 <main id="ws">
-<section id="editorPane" aria-label="Code editor">
-  <div id="paneApp"><div id="codeEditor"></div></div>
-  <div id="paneFace">
+<section id="edPane" aria-label="Code editor">
+  <div id="edLua">
+    <div class="ed-head"><b>Lua program</b></div>
+    <div id="codeEditor"></div>
+  </div>
+  <div id="edFace" hidden>
+    <div class="stabs" hidden role="tablist">
+          <div class="stab active" data-sub="text" role="tab">Text editor</div>
+          <div class="stab" data-sub="visual" role="tab">Visual editor</div>
+        </div>
+    <div class="ed-head"><b>DSL watch face</b><label for="fExample">Example</label><select id="fExample"><option value="">Choose an example</option></select></div>
     <div id="tabText"><div id="fEditor"></div></div>
-            <div id="vSec" data-ptab="pal" hidden>
+    <div id="vSec" data-ptab="pal" hidden>
           <div class="vfhead"><h3>Visual editor</h3><button type="button" class="vbtn" id="vfClose">Close</button></div>
           <div id="vPal"></div>
           <canvas id="vCv" tabindex="0" aria-label="Kanvas editor visual OLED 128×64"></canvas>
@@ -783,9 +862,9 @@ body.locked>main,body.locked>aside,body.locked>header{filter:blur(6px);pointer-e
         </div>
   </div>
 </section>
-<div id="rightCol"><div id="idScroll">
+<div id="rightCol">
+<section id="idPanel">
   <div id="panelApp">
-  <section>
     <h2>Package identity</h2>
     <form id="form" novalidate>
       <div class="grid">
@@ -798,9 +877,7 @@ body.locked>main,body.locked>aside,body.locked>header{filter:blur(6px);pointer-e
       </div>
       <label for="description">Short description</label>
       <input id="description" maxlength="120">
-      <label for="packageFile">Import ZIP</label>
-      <input id="packageFile" type="file" accept=".zip,application/zip">
-      <label for="thumbnail">Thumbnail 16×16 (hex, 1-bit silhouette; color is saved via the brush below)</label>
+            <label for="thumbnail">Thumbnail 16×16 (hex, 1-bit silhouette; color is saved via the brush below)</label>
       <textarea id="thumbnail" placeholder="00003C7E…"></textarea>
       <canvas id="thumbPreview" width="16" height="16"></canvas>
     <details id="tpWrap"><summary>Draw a color icon with the pixel brush</summary>
@@ -819,24 +896,16 @@ body.locked>main,body.locked>aside,body.locked>header{filter:blur(6px);pointer-e
       </div>
     </details>
       
-      <ul id="checks"></ul>
+            <ul id="checks"></ul>
       <div class="grid">
         <button id="upload" type="submit" disabled>Upload to Firebase RTDB</button>
         <button id="clearApp" type="button" class="btn-ghost btn-clear">Clear workspace</button>
       </div>
-      <button id="aZip" type="button" class="btn-ghost" disabled>Download ZIP package</button>
-    <div id="status" role="status" aria-live="polite"></div>
+          <div id="status" role="status" aria-live="polite"></div>
     </form>
-  </section>
-
-  <section id="simEntry">
-    <h2>Simulator VynWatch</h2>
-    <button type="button" id="simOpen">Open simulator</button>
-  </section>
   </div>
 
   <div id="panelFace" hidden>
-    <section>
       <form id="fForm" novalidate>
         <h2>Identity</h2>
         <div class="grid">
@@ -849,25 +918,18 @@ body.locked>main,body.locked>aside,body.locked>header{filter:blur(6px);pointer-e
         </div>
         <label for="fDesc">Short description</label>
         <input id="fDesc" maxlength="120">
-            <div class="grid">
-              <div><label for="fPackage">Import ZIP</label><input id="fPackage" type="file" accept=".zip,application/zip"></div>
-              <div><label for="fExample">Example</label><select id="fExample"><option value="">Choose an example</option></select></div>
-            </div>
-
-        <button type="button" id="fvOpen">Open preview</button>
-        <ul id="fChecks"></ul>
+                <ul id="fChecks"></ul>
         <label for="fCanon">Normalized DSL</label>
         <textarea id="fCanon" readonly spellcheck="false"></textarea>
         <div class="grid">
           <button id="fUpload" type="submit" disabled>Upload to Firebase RTDB</button>
-          <button id="fZip" type="button" class="btn-ghost" disabled>Download ZIP package</button>
-        </div>
+                  </div>
         <button id="fClear" type="button" class="btn-ghost btn-clear">Clear workspace</button>
         <div id="fStatus" role="status" aria-live="polite"></div>
       </form>
-    </section>
   </div>
-</div></div>
+</section>
+</div>
 </main>
 
 <aside id="dbPanel">
@@ -963,7 +1025,6 @@ body.locked>main,body.locked>aside,body.locked>header{filter:blur(6px);pointer-e
   </div>
 </div>
 
-<div id="dbScrim"></div>
 <div id="authGate" hidden>
   <form id="authForm" class="gate-card" autocomplete="on">
     <h2>Admin sign in</h2>
@@ -6393,14 +6454,6 @@ function __gc() collect(); collect() end
   });
   draw();
 
-  // ---------- laci database di layar kecil ----------
-  const P=$('dbPanel'),F=$('dbFab'),S=$('dbScrim'),narrow={matches:true,addEventListener(){}};
-  const setOpen=o=>{P.classList.toggle('open',o);S.classList.toggle('show',o);F.setAttribute('aria-expanded',o)};
-  F.addEventListener('click',()=>setOpen(!P.classList.contains('open')));
-  S.addEventListener('click',()=>setOpen(false));
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&P.classList.contains('open')&&narrow.matches)setOpen(false)});
-  $('itemList').addEventListener('click',e=>{if(narrow.matches&&e.target.closest('.btn-load'))setTimeout(()=>setOpen(false),80)});
-  narrow.addEventListener('change',()=>setOpen(false));
   new MutationObserver(()=>{$('dbFabN').textContent=$('dbCount').textContent}).observe($('dbCount'),{childList:true,characterData:true,subtree:true});
 
   // ---------- pintasan keyboard simulator ----------
@@ -6418,45 +6471,107 @@ function __gc() collect(); collect() end
 })();
 </script>
 
-<div id="gdDrop"></div>
 <div id="gdWin" role="dialog" aria-label="Guide">
-  <div id="gdBar"><b>Guide</b><select id="gdSel" aria-label="Guide type"><option value="lua">Lua guide</option><option value="face">Watch face guide</option></select><span style="flex:1"></span><button type="button" class="gb" id="gdMin" title="Minimize" aria-label="Minimize">–</button><button type="button" class="gb" id="gdX" title="Close" aria-label="Close">✕</button></div>
+  <div id="gdBar" title="Drag to move. Drop on the top or bottom half of the right panel to dock.">
+    <div id="gdTabs" role="tablist" aria-label="Guide type"><button type="button" class="gt on" data-g="lua" role="tab">Lua</button><button type="button" class="gt" data-g="face" role="tab">Watchface</button></div>
+    <span class="gsp"></span>
+    <button type="button" class="gb" id="gdDock" title="Dock to right panel" aria-label="Dock to right panel">&#8690;</button>
+    <button type="button" class="gb" id="gdMin" title="Minimize" aria-label="Minimize">–</button>
+    <button type="button" class="gb" id="gdX" title="Close" aria-label="Close">✕</button>
+  </div>
   <div id="gdBody"></div>
   <i class="gr" data-d="n"></i><i class="gr" data-d="s"></i><i class="gr" data-d="e"></i><i class="gr" data-d="w"></i><i class="gr" data-d="ne"></i><i class="gr" data-d="nw"></i><i class="gr" data-d="se"></i><i class="gr" data-d="sw"></i>
 </div>
+<div id="gdZones" aria-hidden="true"><i data-z="top">Dock to top</i><i data-z="bottom">Dock to bottom</i></div>
 <script>
 (() => {
-  const $ = id => document.getElementById(id), body = document.body;
-  // ================= Workspace layout glue =================
-  const tb = $("topbar"), modeSel = $("modeSel"), subSel = $("subSel"), tbSim = $("tbSim"), tbDl = $("tbDl"), tbUp = $("tbUp");
-  const setTb = () => document.documentElement.style.setProperty("--tb-h", tb.offsetHeight + "px");
-  if (window.ResizeObserver) new ResizeObserver(setTb).observe(tb); setTb();
-  const isFace = () => !$("panelFace").hidden;
-  const resizeEd = id => { const el = $(id); el && el.env && el.env.editor && el.env.editor.resize(); };
-  if (window.ResizeObserver) [["codeEditor"], ["fEditor"]].forEach(([id]) => new ResizeObserver(() => resizeEd(id)).observe($(id)));
-  function sync() {
-    const f = isFace(); body.classList.toggle("mode-face", f); modeSel.value = f ? "face" : "app"; $("subWrap").hidden = !f;
-    subSel.value = $("vSec").hidden ? "text" : "visual";
-    const ov = $(f ? "fvOverlay" : "simOverlay"), open = ov.classList.contains("show");
-    tbSim.textContent = (open ? "Hide " : "Show ") + (f ? "Preview" : "Simulator"); tbSim.setAttribute("aria-expanded", open);
-    tbDl.disabled = $(f ? "fZip" : "aZip").disabled;
-    resizeEd("codeEditor"); resizeEd("fEditor"); setTb();
-  }
-  modeSel.addEventListener("change", () => document.querySelector(`.mtab[data-main="${modeSel.value}"]`).click());
-  subSel.addEventListener("change", () => document.querySelector(`.stab[data-sub="${subSel.value}"]`).click());
-  tbSim.addEventListener("click", () => { const f = isFace(); if ($(f ? "fvOverlay" : "simOverlay").classList.contains("show")) $(f ? "fvClose" : "simClose").click(); else $(f ? "fvOpen" : "simOpen").click(); });
-  tbDl.addEventListener("click", () => $(isFace() ? "fZip" : "aZip").click());
-  tbUp.addEventListener("click", () => $(isFace() ? "fPackage" : "packageFile").click());
-  const mo = new MutationObserver(sync);
-  mo.observe($("panelFace"), { attributes: true, attributeFilter: ["hidden"] }); mo.observe($("vSec"), { attributes: true, attributeFilter: ["hidden"] });
-  ["fvOverlay", "simOverlay"].forEach(id => mo.observe($(id), { attributes: true, attributeFilter: ["class"] }));
-  ["aZip", "fZip"].forEach(id => mo.observe($(id), { attributes: true, attributeFilter: ["disabled"] }));
-  sync();
+  const $ = id => document.getElementById(id), root = document.documentElement;
+  const tb = $("topbar"), rc = $("rightCol"), panelFace = $("panelFace");
+  const isFace = () => !panelFace.hidden;
+  const narrow = matchMedia("(max-width:850px)");
+  const anyOverlay = () => document.querySelector("#simOverlay.show,#fvOverlay.show,#agOverlay.show,dialog[open]");
 
-  // ================= Guide window =================
-  const win = $("gdWin"), bar = $("gdBar"), gbody = $("gdBody"), openBtn = $("gdOpen"), minBtn = $("gdMin"), sel = $("gdSel"), drop = $("gdDrop"), rc = $("rightCol");
-  const URLS = { lua: "LUA-PROGRAMMING-GUIDE.md", face: "WATCHFACE-DSL-GUIDE.md" };
+  // ---------- helpers ----------
+  const setTbh = () => root.style.setProperty("--tbh", tb.offsetHeight + "px");
+  new ResizeObserver(setTbh).observe(tb); setTbh();
+  const resizeAce = () => { for (const id of ["codeEditor", "fEditor"]) { try { ace.edit(id).resize(true); } catch {} } };
+  new ResizeObserver(resizeAce).observe($("edPane"));
+
+  // ---------- mode (Lua / Watchface) ----------
+  const subSel = $("subSel"), pv = $("pvToggle");
+  function syncMode() {
+    const f = isFace();
+    $("edLua").hidden = f; $("edFace").hidden = !f; subSel.hidden = !f;
+    pv.querySelector("span").textContent = f ? "Preview" : "Simulator";
+    syncZip(); requestAnimationFrame(resizeAce); guide.onMode(f ? "face" : "lua");
+  }
+  new MutationObserver(syncMode).observe(panelFace, { attributes: true, attributeFilter: ["hidden"] });
+  subSel.addEventListener("change", () => document.querySelector('.stab[data-sub="' + subSel.value + '"]').click());
+  $("vLayers").addEventListener("click", () => { const b = document.querySelector('#vSec .vptabs [data-p="insp"]'); if (b) b.click(); });
+  document.querySelectorAll(".mtab").forEach(m => m.addEventListener("click", () => { for (const id of ["simClose", "fvClose"]) { const ov = $(id).closest('[id$="Overlay"]'); if (ov && ov.classList.contains("show")) $(id).click(); } }, true));
+
+  // ---------- simulator / preview toggle ----------
+  pv.addEventListener("click", () => {
+    const f = isFace(), ov = $(f ? "fvOverlay" : "simOverlay");
+    if (ov.classList.contains("show")) $(f ? "fvClose" : "simClose").click(); else if (!anyOverlay()) $(f ? "fvOpen" : "simOpen").click();
+  });
+  const syncPv = () => { const on = !!document.querySelector("#simOverlay.show,#fvOverlay.show"); pv.classList.toggle("on", on); pv.setAttribute("aria-pressed", on); };
+  for (const id of ["simOverlay", "fvOverlay"]) new MutationObserver(syncPv).observe($(id), { attributes: true, attributeFilter: ["class"] });
+
+  // ---------- ZIP download / upload proxies ----------
+  const dl = $("tbZip"), up = $("tbUp");
+  const dlT = () => $(isFace() ? "fZip" : "aZip"), upT = () => $(isFace() ? "fPackage" : "packageFile");
+  function syncZip() { const d = dlT().disabled; dl.classList.toggle("dim", d); dl.setAttribute("aria-disabled", d); }
+  for (const id of ["aZip", "fZip"]) new MutationObserver(syncZip).observe($(id), { attributes: true, attributeFilter: ["disabled"] });
+  dl.addEventListener("click", () => {
+    const x = dlT();
+    if (x.disabled) { window.mgToast && window.mgToast("Download ZIP belum bisa: lengkapi data paket dan kode sampai semua pemeriksaan hijau.", "bad"); return; }
+    x.click();
+  });
+  up.addEventListener("click", () => upT().click());
+  syncZip();
+
+  // ---------- Database card: hover and/or click ----------
+  const P = $("dbPanel"), F = $("dbFab");
+  let pinned = false, closeT = 0;
+  const isOpen = () => P.classList.contains("open");
+  function place() {
+    const r = F.getBoundingClientRect(), w = P.offsetWidth;
+    P.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + "px"; P.style.top = r.bottom + 6 + "px";
+  }
+  function setDb(o) {
+    clearTimeout(closeT); if (o) place();
+    P.classList.toggle("open", o); F.classList.toggle("on", o); F.setAttribute("aria-expanded", o); P.inert = !o;
+    if (!o) pinned = false;
+  }
+  const later = () => { clearTimeout(closeT); closeT = setTimeout(() => { if (!pinned) setDb(false); }, 240); };
+  F.addEventListener("pointerenter", e => { if (e.pointerType === "mouse" && !anyOverlay()) setDb(true); });
+  F.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") later(); });
+  P.addEventListener("pointerenter", e => { if (e.pointerType === "mouse") clearTimeout(closeT); });
+  P.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") later(); });
+  F.addEventListener("click", () => { if (isOpen() && pinned) setDb(false); else if (isOpen()) pinned = true; else { setDb(true); pinned = true; } });
+  document.addEventListener("pointerdown", e => { if (isOpen() && pinned && !P.contains(e.target) && !F.contains(e.target)) setDb(false); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && isOpen()) setDb(false);
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !anyOverlay()) { setDb(true); pinned = true; setTimeout(() => $("dbSearch").focus(), 40); }
+  });
+  P.inert = true;
+  new MutationObserver(() => { if (anyOverlay() && isOpen()) setDb(false); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
+  addEventListener("resize", () => { if (isOpen()) place(); });
+  $("itemList").addEventListener("click", e => { if (e.target.closest(".btn-load") && !pinned) setTimeout(() => setDb(false), 80); });
+
+  // ---------- Guide: floating window that can dock into the right panel ----------
+  const guide = (() => {
+    const win = $("gdWin"), bar = $("gdBar"), body = $("gdBody"), openBtn = $("gdOpen"), minBtn = $("gdMin"), dockBtn = $("gdDock"), zones = $("gdZones");
+    const FILES = { lua: "LUA-PROGRAMMING-GUIDE.md", face: "WATCHFACE-DSL-GUIDE.md" }, KEY = "vwc:v1:guide";
+    const st = { open: false, dock: null, side: "bottom", type: "lua", manual: false, min: false, g: null };
+    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && typeof s === "object") {
+      if (s.dock === "top" || s.dock === "bottom") st.dock = st.side = s.dock; st.type = s.type === "face" ? "face" : "lua"; st.manual = !!s.manual;
+      if (s.g && isFinite(s.g.w) && isFinite(s.g.h)) st.g = { x: +s.g.x || 0, y: +s.g.y || 0, w: +s.g.w, h: +s.g.h };
+    } } catch {}
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ dock: st.dock, type: st.type, manual: st.manual, g: st.g })); } catch {} };
   const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // --- minimal Markdown renderer ---
   const inl = s => {
     const codes = [];
     s = s.replace(/`([^`]+)`/g, (_, c) => (codes.push(c), "\u0000" + (codes.length - 1) + "\u0000"));
@@ -6491,87 +6606,110 @@ function __gc() collect(); collect() end
     }
     return h;
   }
-  const cache = {};
-  async function load() {
-    const k = sel.value; if (cache[k]) { gbody.innerHTML = cache[k]; return; }
-    gbody.textContent = "Loading guide…";
-    try {
-      const r = await fetch(URLS[k]); if (!r.ok) throw new Error(`${URLS[k]} not found (HTTP ${r.status}). Place it in the same folder as this page.`);
-      cache[k] = md(await r.text()); if (sel.value === k) gbody.innerHTML = cache[k];
-    } catch (e) {
-      gbody.innerHTML = `<p style="color:var(--warn)">${esc(e.message)}</p><p>Or choose the guide file manually:</p><input type="file" id="gdFile" accept=".md,.markdown,.txt,text/markdown,text/plain">`;
-      $("gdFile").addEventListener("change", async ev => { const f = ev.target.files[0]; if (f) { cache[k] = md(await f.text()); if (sel.value === k) gbody.innerHTML = cache[k]; } });
+
+    // --- load guide (per type) ---
+    const cache = {}, scrolls = {};
+    async function show() {
+      const t = st.type;
+      if (cache[t]) { body.innerHTML = cache[t]; body.scrollTop = scrolls[t] || 0; return; }
+      body.textContent = "Loading guide…";
+      try {
+        const r = await fetch(FILES[t]); if (!r.ok) throw new Error(`${FILES[t]} not found (HTTP ${r.status}). Place it in the same folder as this page.`);
+        const h = md(await r.text()); cache[t] = h; if (st.type === t) { body.innerHTML = h; body.scrollTop = scrolls[t] || 0; }
+      } catch (e) {
+        if (st.type !== t) return;
+        body.innerHTML = `<p style="color:var(--warn)">${esc(e.message)}</p><p>Or choose the guide file manually:</p><input type="file" id="gdFile" accept=".md,.markdown,.txt,text/markdown,text/plain">`;
+        $("gdFile").addEventListener("change", async ev => { const f = ev.target.files[0]; if (f) { const h = md(await f.text()); cache[t] = h; if (st.type === t) body.innerHTML = h; } });
+      }
     }
-  }
-  // state is kept across close/reopen: floating geometry, minimized flag and dock side
-  const MINW = 260, MINH = 140, BAR_H = 36, MIN_BAR_W = 220, EDGE = 72;
-  let g = null, minimized = false, picked = false, shown = false;
-  const vw = () => window.innerWidth, vh = () => window.innerHeight;
-  const canDock = () => matchMedia("(min-width:851px)").matches;
-  const dockRect = side => { const r = rc.getBoundingClientRect(), h = r.height / 2; return { x: r.left, y: side === "top" ? r.top : r.top + h, w: r.width, h }; };
-  function apply() {
-    if (!g) return;
-    const docked = shown && g.dock && canDock();
-    win.classList.toggle("docked", !!docked);
-    rc.classList.toggle("dock-top", !!docked && g.dock === "top"); rc.classList.toggle("dock-bottom", !!docked && g.dock === "bottom");
-    if (docked) { const d = dockRect(g.dock); Object.assign(win.style, { left: d.x + "px", top: d.y + "px", width: d.w + "px", height: d.h + "px" }); return; }
-    g.w = Math.min(Math.max(g.w, MINW), vw()); g.h = Math.min(Math.max(g.h, MINH), vh());
-    const w = minimized ? MIN_BAR_W : g.w;
-    g.x = Math.min(Math.max(g.x, 60 - w), vw() - 60); g.y = Math.min(Math.max(g.y, 0), vh() - BAR_H);
-    Object.assign(win.style, { left: g.x + "px", top: g.y + "px", width: w + "px", height: minimized ? "auto" : g.h + "px" });
-  }
-  function setMin(on) {
-    minimized = on; win.classList.toggle("min", on);
-    minBtn.textContent = on ? "▢" : "–"; const t = on ? "Maximize" : "Minimize"; minBtn.title = t; minBtn.setAttribute("aria-label", t);
-  }
-  function setOpen(on) {
-    if (on && !g) { const w = Math.min(520, vw() - 16), h = Math.min(Math.round(vh() * .7), vh() - 16); g = { w, h, x: Math.max(8, vw() - w - 24), y: 70, dock: null }; if (isFace()) sel.value = "face"; }
-    shown = on; win.classList.toggle("show", on); openBtn.textContent = on ? "Hide Guide" : "Show Guide"; openBtn.setAttribute("aria-expanded", on);
-    apply(); if (on) load();
-  }
-  openBtn.addEventListener("click", () => setOpen(!shown));
-  $("gdX").addEventListener("click", () => setOpen(false));
-  sel.addEventListener("change", () => { picked = true; load(); });
-  new MutationObserver(() => { if (!picked) { sel.value = isFace() ? "face" : "lua"; if (shown) load(); } }).observe(body, { attributes: true, attributeFilter: ["class"] });
-  minBtn.addEventListener("click", () => {
-    const right = g.x + (minimized ? MIN_BAR_W : g.w);   // keep the right edge (button area) fixed
-    setMin(!minimized); g.x = right - (minimized ? MIN_BAR_W : g.w); apply();
-  });
-  // drag: float, snap into the top/bottom half of the right column, or pull out of a dock
-  let drag = null;
-  const target = e => { if (!canDock()) return null; const r = rc.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right) return null; return e.clientY >= r.top && e.clientY - r.top < EDGE ? "top" : (e.clientY <= r.bottom && r.bottom - e.clientY < EDGE ? "bottom" : null); };
-  bar.addEventListener("pointerdown", e => {
-    if (e.target.closest("button,select") || e.button > 0) return;
-    drag = { px: e.clientX, py: e.clientY, x: g.x, y: g.y, moved: false, tgt: null }; bar.setPointerCapture(e.pointerId); bar.classList.add("drag"); e.preventDefault();
-  });
-  bar.addEventListener("pointermove", e => {
-    if (!drag) return;
-    if (g.dock) {   // docked: pull the bar away to detach
-      if (Math.hypot(e.clientX - drag.px, e.clientY - drag.py) < 8) return;
-      g.dock = null; g.x = e.clientX - g.w / 2; g.y = e.clientY - 16; drag.px = e.clientX; drag.py = e.clientY; drag.x = g.x; drag.y = g.y; apply(); return;
+    // --- geometry (floating) ---
+    const MINW = 260, MINH = 140, BAR_H = 36, MIN_BAR_W = 220;
+    const vw = () => innerWidth, vh = () => innerHeight;
+    function init() { const w = Math.min(520, vw() - 16), h = Math.min(Math.round(vh() * .7), vh() - 16); st.g = { w, h, x: Math.max(8, vw() - w - 24), y: Math.max(8, 70) }; }
+    function apply() {
+      const g = st.g; if (!g) return;
+      g.w = Math.min(Math.max(g.w, MINW), vw()); g.h = Math.min(Math.max(g.h, MINH), vh());
+      const w = st.min ? MIN_BAR_W : g.w;
+      g.x = Math.min(Math.max(g.x, 60 - w), vw() - 60); g.y = Math.min(Math.max(g.y, 0), vh() - BAR_H);
+      win.style.left = g.x + "px"; win.style.top = g.y + "px"; win.style.width = w + "px"; win.style.height = st.min ? "auto" : g.h + "px";
     }
-    g.x = drag.x + e.clientX - drag.px; g.y = drag.y + e.clientY - drag.py; apply();
-    drag.tgt = target(e);
-    if (drag.tgt) { const d = dockRect(drag.tgt); Object.assign(drop.style, { display: "block", left: d.x + "px", top: d.y + "px", width: d.w + "px", height: d.h + "px" }); } else drop.style.display = "none";
-  });
-  const endDrag = () => { if (drag && drag.tgt) { g.dock = drag.tgt; setMin(false); apply(); } drag = null; drop.style.display = "none"; bar.classList.remove("drag"); };
-  bar.addEventListener("pointerup", endDrag); bar.addEventListener("pointercancel", endDrag);
-  // resize (edges & corners; floating only)
-  win.querySelectorAll(".gr").forEach(el => {
-    let s = null; const d = el.dataset.d;
-    el.addEventListener("pointerdown", e => { s = { px: e.clientX, py: e.clientY, ...g }; el.setPointerCapture(e.pointerId); e.preventDefault(); });
-    el.addEventListener("pointermove", e => {
-      if (!s) return; const dx = e.clientX - s.px, dy = e.clientY - s.py;
-      if (d.includes("e")) g.w = Math.max(MINW, s.w + dx);
-      if (d.includes("s")) g.h = Math.max(MINH, s.h + dy);
-      if (d.includes("w")) { const nw = Math.max(MINW, s.w - dx); g.x = s.x + (s.w - nw); g.w = nw; }
-      if (d.includes("n")) { const nh = Math.max(MINH, s.h - dy); g.y = s.y + (s.h - nh); g.h = nh; }
-      apply();
+    // --- render the whole state ---
+    function render() {
+      const docked = st.open && !!st.dock && !narrow.matches;
+      win.classList.toggle("show", st.open); win.classList.toggle("docked", docked);
+      win.classList.remove("dock-top", "dock-bottom"); rc.classList.toggle("has-guide", docked);
+      openBtn.classList.toggle("on", st.open); openBtn.textContent = st.open ? "Hide Guide" : "Show Guide"; openBtn.setAttribute("aria-expanded", st.open);
+      const want = docked ? rc : document.body; if (win.parentNode !== want) want.appendChild(win);
+      if (docked) { win.classList.add("dock-" + st.dock); win.style.cssText = ""; win.classList.remove("min"); }
+      else { if (!st.g) init(); win.classList.toggle("min", st.min); apply(); }
+      minBtn.hidden = docked;
+      const t = st.dock ? "Detach (float)" : "Dock to right panel"; dockBtn.title = t; dockBtn.setAttribute("aria-label", t); dockBtn.textContent = st.dock ? "\u21F1" : "\u21F2";
+      const m = st.min; minBtn.textContent = m ? "▢" : "–"; minBtn.title = m ? "Maximize" : "Minimize"; minBtn.setAttribute("aria-label", minBtn.title);
+      win.querySelectorAll("#gdTabs .gt").forEach(b => { const on = b.dataset.g === st.type; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+    }
+    function setOpen(on) {
+      st.open = on;
+      if (on) { if (!st.manual) st.type = isFace() ? "face" : "lua"; show(); }
+      render(); save();
+    }
+    const dockTo = side => { st.dock = st.side = side; st.min = false; render(); save(); };
+    const undock = () => { st.dock = null; render(); save(); };
+    openBtn.addEventListener("click", () => setOpen(!st.open));
+    $("gdX").addEventListener("click", () => setOpen(false));
+    dockBtn.addEventListener("click", () => st.dock ? undock() : dockTo(st.side));
+    minBtn.addEventListener("click", () => {
+      const g = st.g, right = g.x + (st.min ? MIN_BAR_W : g.w);
+      st.min = !st.min; g.x = right - (st.min ? MIN_BAR_W : g.w); render();
     });
-    const end = () => { s = null; }; el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
-  });
-  window.addEventListener("resize", () => { if (shown) apply(); });
-  if (window.ResizeObserver) new ResizeObserver(() => { if (shown && g && g.dock) apply(); }).observe(rc);
+    win.querySelectorAll("#gdTabs .gt").forEach(b => b.addEventListener("click", () => {
+      scrolls[st.type] = body.scrollTop; st.type = b.dataset.g; st.manual = true; render(); show(); save();
+    }));
+    // --- drag the title bar: move, dock into right panel, or pull out of it ---
+    const zoneAt = (x, y) => { if (narrow.matches) return null; const r = rc.getBoundingClientRect(); if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null; return y < r.top + r.height / 2 ? "top" : "bottom"; };
+    let drag = null, zone = null;
+    function mv(e) {
+      if (!drag) return;
+      if (drag.docked) {
+        if (Math.hypot(e.clientX - drag.px, e.clientY - drag.py) < 14) return;
+        if (!st.g) init(); st.dock = null; render();
+        st.g.x = e.clientX - st.g.w / 2; st.g.y = e.clientY - 18; apply();
+        drag = { px: e.clientX, py: e.clientY, x: st.g.x, y: st.g.y, docked: false };
+      } else { st.g.x = drag.x + e.clientX - drag.px; st.g.y = drag.y + e.clientY - drag.py; apply(); }
+      zone = zoneAt(e.clientX, e.clientY); const rr = rc.getBoundingClientRect(); Object.assign(zones.style, { left: rr.left + "px", top: rr.top + "px", width: rr.width + "px", height: rr.height + "px" }); zones.classList.toggle("show", !narrow.matches); zones.dataset.hot = zone || "";
+    }
+    function up() {
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      bar.classList.remove("drag"); zones.classList.remove("show"); zones.dataset.hot = "";
+      const z = zone; drag = null; zone = null;
+      if (z) dockTo(z); else save();
+    }
+    bar.addEventListener("pointerdown", e => {
+      if (e.target.closest("button") || e.button > 0) return;
+      const docked = win.classList.contains("docked");
+      drag = { px: e.clientX, py: e.clientY, x: st.g ? st.g.x : 0, y: st.g ? st.g.y : 0, docked };
+      bar.classList.add("drag"); e.preventDefault();
+      addEventListener("pointermove", mv); addEventListener("pointerup", up); addEventListener("pointercancel", up);
+    });
+    // --- resize (edges & corners, floating only) ---
+    win.querySelectorAll(".gr").forEach(el => {
+      let s = null; const d = el.dataset.d;
+      el.addEventListener("pointerdown", e => { s = { px: e.clientX, py: e.clientY, ...st.g }; el.setPointerCapture(e.pointerId); e.preventDefault(); });
+      el.addEventListener("pointermove", e => {
+        if (!s) return; const g = st.g, dx = e.clientX - s.px, dy = e.clientY - s.py;
+        if (d.includes("e")) g.w = Math.max(MINW, s.w + dx);
+        if (d.includes("s")) g.h = Math.max(MINH, s.h + dy);
+        if (d.includes("w")) { const nw = Math.max(MINW, s.w - dx); g.x = s.x + (s.w - nw); g.w = nw; }
+        if (d.includes("n")) { const nh = Math.max(MINH, s.h - dy); g.y = s.y + (s.h - nh); g.h = nh; }
+        apply();
+      });
+      const end = () => { if (s) save(); s = null; }; el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+    });
+    addEventListener("resize", () => { if (st.open && !win.classList.contains("docked")) apply(); });
+    narrow.addEventListener("change", render);
+    render();
+    return { onMode(m) { if (!st.manual) { st.type = m; if (st.open) { render(); show(); } } } };
+  })();
+  syncMode();
 })();
 </script>
 </body>
