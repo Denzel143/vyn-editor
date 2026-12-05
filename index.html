@@ -4371,7 +4371,9 @@ function __gc() collect(); collect() end
     let active = false;
     const setActive = on => { active = !!on; $("simRun").hidden = active; $("simStop").hidden = !active; };
     // Setelah program berhenti, frame terakhir tetap di layar: lukis ulang bar navigasi supaya kotak navigasi kembali ke posisi semula (bukan tertinggal di titik lepas jari)
+    const cleanBuf = new Uint32Array(rgbBuf.length);
     const navRestore = () => {
+      rgbBuf.set(cleanBuf);   // buang bayangan kotak yang tergeser keluar bar (ia digambar di atas area aplikasi saat diseret)
       gBuf = rgbBuf; gW = LW; gOy = NAVT; gLim = NAVH;
       gfill(0, 0, LW, NAVH, c565(0x080808)); ghl(0, 0, LW, c565(0x00FFFF));
       navDraw(); blit();
@@ -4450,6 +4452,7 @@ function __gc() collect(); collect() end
       const t1 = performance.now();
       try { if (call("draw") === false) throw new Error("draw() tidak ditemukan"); } catch (e) { fail(e); return; }
       if (!running) return;   // nav.exit() / app.exit() di dalam draw()
+      cleanBuf.set(rgbBuf);   // frame SEBELUM kotak navigasi digambar: dipakai navRestore agar kotak yang sedang digeser tidak tertinggal di layar saat program berhenti
       navDraw();   // kotak navigasi sistem di atas bar bawah (firmware: lcdNavDraw)
       blit();
       fN++; fMs += performance.now() - t1;
