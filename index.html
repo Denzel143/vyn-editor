@@ -6592,7 +6592,7 @@ function __gc() collect(); collect() end
     const FILES = { lua: "LUA-PROGRAMMING-GUIDE.md", face: "WATCHFACE-DSL-GUIDE.md" }, KEY = "vwc:v1:guide";
     const st = { open: false, dock: null, side: "bottom", type: "lua", manual: false, min: false, g: null };
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && typeof s === "object") {
-      if (s.dock === "top" || s.dock === "bottom") st.dock = st.side = s.dock; st.type = s.type === "face" ? "face" : "lua"; st.manual = !!s.manual && st.type !== (isFace() ? "face" : "lua");
+      if (s.dock === "top" || s.dock === "bottom") st.dock = st.side = s.dock; st.type = s.type === "face" ? "face" : "lua"; st.manual = !!s.manual;
       if (s.g && isFinite(s.g.w) && isFinite(s.g.h)) st.g = { x: +s.g.x || 0, y: +s.g.y || 0, w: +s.g.w, h: +s.g.h };
     } } catch {}
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ dock: st.dock, type: st.type, manual: st.manual, g: st.g })); } catch {} };
@@ -6737,7 +6737,7 @@ function __gc() collect(); collect() end
     addEventListener("resize", () => { if (st.open && !win.classList.contains("docked")) apply(); });
     narrow.addEventListener("change", render);
     render();
-    return { onMode(m) { if (st.type === m) st.manual = false; if (!st.manual) { st.type = m; if (st.open) { render(); show(); } } } };
+    return { onMode(m) { if (!st.manual) { st.type = m; if (st.open) { render(); show(); } } } };
   })();
   syncMode();
 })();
