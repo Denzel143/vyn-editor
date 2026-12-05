@@ -6447,7 +6447,9 @@ function __gc() collect(); collect() end
   openBtn.addEventListener("click", () => setOpen(!win.classList.contains("show")));
   $("gdX").addEventListener("click", () => setOpen(false));
   minBtn.addEventListener("click", () => {
+    const right = g.x + (minimized ? MIN_BAR_W : g.w);   // keep the right edge (button area) fixed
     minimized = !minimized; win.classList.toggle("min", minimized);
+    g.x = right - (minimized ? MIN_BAR_W : g.w);
     minBtn.textContent = minimized ? "▢" : "–"; const t = minimized ? "Maximize" : "Minimize"; minBtn.title = t; minBtn.setAttribute("aria-label", t); apply();
   });
   // --- drag (title bar) ---
