@@ -1385,7 +1385,7 @@ body.locked>main,body.locked>aside{filter:blur(6px);pointer-events:none}
           if (m && !nilLit(m)) {
             if (m.kind === "table" || m.kind === "func" || m.kind === "lit") add("error", m.line || t.line, m.col || t.col, "argumen ke-3 keyboard.request (max_len) harus angka");
             else if (m.kind === "str" && !(m.value.trim() !== "" && isFinite(Number(m.value)))) add("error", m.line || t.line, m.col || t.col, `argumen ke-3 keyboard.request (max_len) harus angka, bukan string "${m.value.slice(0, 20)}"`);
-            else if (m.kind === "num" && !(Number.isInteger(m.value) && m.value >= 1 && m.value <= 100)) add("error", m.line || t.line, m.col || t.col, "keyboard.request: max_len harus bilangan bulat 1–100 (di luar itu menghentikan aplikasi)");
+            else if (m.kind === "num" && !(Number.isInteger(m.value) && m.value >= 1 && m.value <= 4000)) add("error", m.line || t.line, m.col || t.col, "keyboard.request: max_len harus bilangan bulat 1–4000 (di luar itu menghentikan aplikasi)");
           }
           return;
         }
@@ -2245,14 +2245,17 @@ vyn = { version = VER, request = request,
 local SEP = "\\31"
 local function spsplit(s) local t = {}; for p in (s .. SEP):gmatch("(.-)" .. SEP) do t[#t + 1] = p end; return t end
 local function spenv(ev, ok) return { event = ev, ok = ok, resource = "speech.transcribe", ts = H.millis() } end
-local SPMSG = { memory_full = "Recording was stopped by the system because device memory is full. What was recorded so far is being transcribed.",
+local SPMSG = { size_limit = "Recording was stopped by the system because it reached the maximum audio size (250 KB, about 32 seconds). What was recorded so far is being transcribed.",
+  memory_full = "Recording was stopped by the system because device memory is full. What was recorded so far is being transcribed.",
   app_suspended = "Recording was stopped by the system because the app left the screen. What was recorded so far is being transcribed; the result arrives when the app is back.",
   requested = "Recording stopped." }
 local function spevent()
   local r = H.spnext(); if r == nil then return nil end
   local f = spsplit(r); local ty = f[1]
   if ty == "stopped" then local e = spenv("stopped", true); e.by = f[2]; e.reason = f[3]; e.message = SPMSG[f[3]]; e.duration_ms = tonumber(f[4]); return e
-  elseif ty == "progress" then local e = spenv("progress", true); e.stage = f[2]; return e
+  elseif ty == "progress" then local e = spenv("progress", true); e.stage = f[2]
+    if f[2] == "sending" then local i = spsplit(H.spinfo()); e.progress = (i[1] == "processing" and i[2] == "sending") and tonumber(i[6]) or 100 end   -- persen terkini; tahap kirim sudah lewat = 100 (pushSpeechEvent)
+    return e
   elseif f[2] == "1" then local e = spenv("result", true); e.data = { text = f[3], lang = f[4], duration_ms = tonumber(f[5]), elapsed_ms = tonumber(f[6]), truncated = false }; return e
   else local e = spenv("result", false); e.error = f[3]; e.stage = f[4]; e.detail = f[5]; return e end
 end
@@ -2831,11 +2834,11 @@ function __gc() collect(); collect() end
     };
     const appBegin = () => {                         // = appFrameBegin() + appLuaDraw() di firmware: permukaan HITAM (di dalam aplikasi tidak ada wallpaper), bar judul, bar navigasi, lalu draw()
       gBuf = rgbBuf; gW = LW; rgbBuf.fill(0xFF000000); gOy = 0; gLim = TOP;
-      gfill(0, 0, LW, TOP, c565(0x080808)); ghl(0, TOP - 1, LW, c565(0x00E5FF));
-      gtext(8, 4, $("name").value.trim().slice(0, Math.min(20, Math.floor((LW - 8 - 36) / 12))), c565(0x00E5FF), 2);   // judul dipotong agar tidak menabrak tombol x (huruf ukuran 2 = 12 px)
-      gline(LW - 24, 6, LW - 12, 18, c565(0xFF2020)); gline(LW - 12, 6, LW - 24, 18, c565(0xFF2020));
+      gfill(0, 0, LW, TOP, c565(0x080808)); ghl(0, TOP - 1, LW, c565(0x00FFFF));
+      gtext(8, 4, $("name").value.trim().slice(0, Math.min(20, Math.floor((LW - 8 - 36) / 12))), c565(0x00FFFF), 2);   // judul dipotong agar tidak menabrak tombol x (huruf ukuran 2 = 12 px)
+      gline(LW - 24, 6, LW - 12, 18, c565(0xFF0000)); gline(LW - 12, 6, LW - 24, 18, c565(0xFF0000));
       gOy = NAVT; gLim = NAVH;                         // bar navigasi bawah (24 baris terbawah): kosong, handle + tombol rotate digambar navDraw()
-      gfill(0, 0, LW, NAVH, c565(0x080808)); ghl(0, 0, LW, c565(0x00E5FF));
+      gfill(0, 0, LW, NAVH, c565(0x080808)); ghl(0, 0, LW, c565(0x00FFFF));
       gOy = TOP; gLim = AH; gpen = c565(0xFFFFFF);
       gMarks = new Map(); gPrev = { x: 0, y: 0, w: LW, h: AH }; gAlH = gAlV = 0;   // layoutReset()
     };
@@ -2891,16 +2894,18 @@ function __gc() collect(); collect() end
 
     // ---------- Simulator speech.* (lihat panduan: SPEECH) ----------
     // Alur sama dengan perangkat: start -> merekam (hasil dikumpulkan di buffer, aplikasi tidak melihat apa pun) -> stop (aplikasi) ATAU batas buffer habis (sistem,
-    // "memory_full") -> event "stopped" -> progress sending / loading (model baru dimuat bila hitung mundur 5 menit sudah habis) / transcribing -> result.
+    // "size_limit" 250 KB / "memory_full" PSRAM) -> event "stopped" -> progress sending (0..100) / loading (model baru dimuat bila hitung mundur 5 menit sudah habis) / transcribing -> result.
     const SPX = (() => {
       const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
-      const SEPC = "\x1f", IDLE_UNLOAD = 5 * 60 * 1000;
-      let st = "idle", stage = "", rec = null, text = "", t0 = 0, stopAt = 0, durMs = 0, q = [], tick = 0, timers = [], err = "", endOk = false, pipeOk = false, gen = 0, loadedUntil = 0, lastLang = "";
+      const SEPC = "\x1f", IDLE_UNLOAD = 5 * 60 * 1000, STT_MAX_MS = 32000;   // STT_MAX_AUDIO_BYTES = 250 KB, u-law 1 byte/sampel, 8 kHz = 32 dtk (berlaku untuk keyboard DAN speech.*)
+      let st = "idle", stage = "", rec = null, text = "", t0 = 0, stopAt = 0, durMs = 0, q = [], tick = 0, timers = [], err = "", endOk = false, pipeOk = false, gen = 0, loadedUntil = 0, lastLang = "", sendP = 0;
       const push = (...f) => { const m = f.join(SEPC); if (f[0] === "progress" && q.length && q[q.length - 1].startsWith("progress")) q[q.length - 1] = m; else q.push(m); };
       const later = (fn, ms) => { const id = setTimeout(fn, ms); timers.push(id); };
-      const reset = () => { gen++; clearInterval(tick); timers.forEach(clearTimeout); timers = []; if (rec) { rec.onend = rec.onresult = rec.onerror = null; try { rec.abort(); } catch (e) {} rec = null; } st = "idle"; stage = ""; text = ""; err = ""; endOk = pipeOk = false; };
+      const reset = () => { gen++; clearInterval(tick); timers.forEach(id => { clearTimeout(id); clearInterval(id); }); timers = []; sendP = 0; if (rec) { rec.onend = rec.onresult = rec.onerror = null; try { rec.abort(); } catch (e) {} rec = null; } st = "idle"; stage = ""; text = ""; err = ""; endOk = pipeOk = false; };
       const elapsed = () => st === "recording" ? performance.now() - t0 : 0;
-      const maxMs = () => Math.round(val("spmax") * 1000);
+      const memMs = () => Math.round(val("spmax") * 1000);   // slider = jatah PSRAM (dtk audio)
+      const maxMs = () => Math.min(STT_MAX_MS, memMs());       // yang lebih kecil dari batas 250 KB dan PSRAM
+      const capReason = () => memMs() < STT_MAX_MS ? "memory_full" : "size_limit";
       function deliver() {
         if (!(endOk && pipeOk) || st !== "processing") return;
         const proc = Math.round(performance.now() - stopAt);
@@ -2919,13 +2924,22 @@ function __gc() collect(); collect() end
         say(`🎤 speech: rekaman berhenti oleh ${by === "system" ? "SISTEM (" + reason + ")" : "aplikasi"}, ${(durMs / 1000).toFixed(1)} dtk.`);
         const g = gen;
         try { rec.stop(); } catch (e) { endOk = true; }
-        push("progress", "sending");
-        later(() => {
+        sendP = 0; push("progress", "sending");   // konversi audio sudah dilaporkan "sending" 0%
+        const afterSend = () => {
           if (g !== gen) return;
           const loaded = performance.now() < loadedUntil;
           const go = () => { if (g !== gen) return; stage = "transcribing"; push("progress", "transcribing"); later(() => { pipeOk = true; deliver(); }, 250); };
           if (loaded) go(); else { stage = "loading"; push("progress", "loading"); loadedUntil = performance.now() + IDLE_UNLOAD; later(go, 1200); }
-        }, 350);
+        };
+        // Kirim audio ke ponsel: persen naik bertahap (lama sebanding panjang rekaman); event "progress" sending dibuat tiap persen naik
+        const sendMs = Math.max(500, Math.min(6000, 400 + durMs * 0.15)), s0 = performance.now();
+        const siv = setInterval(() => {
+          if (g !== gen) { clearInterval(siv); return; }
+          const p = Math.min(100, Math.floor((performance.now() - s0) / sendMs * 100));
+          if (p !== sendP) { sendP = p; push("progress", "sending"); }
+          if (p >= 100) { clearInterval(siv); afterSend(); }
+        }, 40);
+        timers.push(siv);
         later(() => { if (g === gen && st === "processing" && !endOk) { endOk = true; deliver(); } }, 8000);   // pengaman: browser tidak memanggil onend
         return true;
       }
@@ -2944,13 +2958,13 @@ function __gc() collect(); collect() end
           r.onend = () => { if (st === "recording") { try { r.start(); } catch (e) {} } else if (st === "processing") { endOk = true; deliver(); } };   // Chrome menutup sesi saat hening: sambung lagi selama masih merekam
           try { r.start(); } catch (e) { rec = null; return E("busy", "device", "The microphone could not be started"); }
           st = "recording"; stage = ""; t0 = performance.now(); gen++;
-          tick = setInterval(() => { if (st === "recording" && performance.now() - t0 >= maxMs()) finish("system", "memory_full"); }, 200);   // buffer penuh: SISTEM yang berhenti
-          say(`🎤 speech.start(language="${lang}"): merekam ke buffer (batas ${Math.round(maxMs() / 1000)} dtk).`);
+          tick = setInterval(() => { if (st === "recording" && performance.now() - t0 >= maxMs()) finish("system", capReason()); }, 200);   // batas 250 KB (size_limit) atau PSRAM (memory_full): SISTEM yang berhenti
+          say(`🎤 speech.start(language="${lang}"): merekam ke buffer (batas ${Math.round(maxMs() / 1000)} dtk, ${capReason() === "size_limit" ? "250 KB" : "PSRAM"}).`);
           return "";
         },
         stop: (by, reason) => finish(by, reason),
         cancel() { reset(); q = []; },
-        info() { return [st, stage, Math.round(elapsed()), st === "recording" ? maxMs() : 0, st === "recording" ? Math.round(val("mic")) : 0, st === "processing" && stage === "sending" ? 50 : 0, q.length].join(SEPC); },
+        info() { return [st, stage, Math.round(elapsed()), st === "recording" ? maxMs() : 0, st === "recording" ? Math.round(val("mic")) : 0, st === "processing" && stage === "sending" ? sendP : 0, q.length].join(SEPC); },
         next() { return q.length ? q.shift() : undefined; }
       };
     })();
@@ -3038,7 +3052,7 @@ function __gc() collect(); collect() end
       ["angX", "pitch X (°)", -90, 90, 1, 0, 25], ["angY", "yaw Y (°)", -180, 180, 1, 0, 20], ["angZ", "roll Z (°)", -180, 180, 1, 0, 15],
       ["shake", "guncangan (g)", 0, 3, .01, 0, 0],
       ["bat", "baterai (%)", 0, 100, 1, 76, 0], ["temp", "suhu chip (°C)", 20, 90, .1, 42.5, .8], ["mic", "mic level", 0, 100, 1, 12, 15],
-      ["spmax", "batas rekam STT (dtk) = PSRAM", 3, 600, 1, 120, 0]
+      ["spmax", "jatah PSRAM STT (dtk) · batas 250 KB = 32 dtk", 3, 600, 1, 120, 0]
     ];
     const S = {}, wob = {}, rng = {};
     const sensBox = $("simSensors");
@@ -3736,7 +3750,7 @@ function __gc() collect(); collect() end
         p = Sx(p, "keyboard.request", 1);
         ini = (ini === undefined || ini === null) ? "" : Sx(ini, "keyboard.request", 2);
         mx = (mx === undefined || mx === null) ? 32 : NI(mx, "keyboard.request", 3);
-        if (mx < 1 || mx > 100) throw argErr("keyboard.request", 3, "max_len must be 1..100");
+        if (mx < 1 || mx > 4000) throw argErr("keyboard.request", 3, "max_len must be 1..4000");
         if (kbOpen || kbPend) return false;
         const ascii = v => v.replace(/[^\x20-\x7E]/g, "");
         kb = { prompt: ascii(p).slice(0, 15), text: ascii(ini).slice(0, mx), max: mx, layer: 0, shift: 0, hl: 13, hlOn: false, down: -1, scroll: 0, cur: 0, cmode: false, confirm: false, yes: false, act: performance.now(), swIgnore: swDown, long: false, shiftT: 0, dragField: false, dragging: false, repeated: false, repeatAt: 0, dragX0: 0, dragLast: 0, dragAcc: 0, lastLen: -1, lastCur: -1 };
