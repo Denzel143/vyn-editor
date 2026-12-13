@@ -1,6 +1,6 @@
 # Panduan Lua untuk Aplikasi VynWatch
 
-Program Apps dan Games yang diunduh dijalankan di firmware ESP32 menggunakan Lua 5.4. Ini Lua yang dibatasi agar sesuai dengan VynWatch, bukan akses Lua penuh ke perangkat. Seluruh akses perangkat melewati Device API berlapis (lihat [Arsitektur tiga lapisan dan Device API](#arsitektur-tiga-lapisan-dan-device-api)). Program dapat menggambar pada layar LCD berwarna (koordinat piksel atau posisi relatif), membaca input perangkat, membaca sensor gerak, baterai, suhu chip, dan waktu, mengontrol LED RGB, membaca tingkat suara dan gelombang mentah mikrofon (`mic`), mengubah audio menjadi teks offline (`speech`), mengakses internet lewat ponsel (`net`, permintaan HTTP asinkron), meminta pengguna mengetik teks lewat keyboard virtual, mengeluarkan bunyi buzzer, menyimpan state sementara maupun data persisten per aplikasi/game di NVS, dan menangani callback input.
+Program Apps dan Games yang diunduh dijalankan di firmware ESP32 menggunakan Lua 5.4. Ini Lua yang dibatasi agar sesuai dengan VynWatch, bukan akses Lua penuh ke perangkat. Seluruh akses perangkat melewati Device API berlapis (lihat [Arsitektur tiga lapisan dan Device API](#arsitektur-tiga-lapisan-dan-device-api)). Program dapat menggambar pada layar LCD berwarna (koordinat piksel atau posisi relatif), menampilkan animasi loading bawaan sistem (`loading`), membaca input perangkat, membaca sensor gerak, baterai, suhu chip, dan waktu, mengontrol LED RGB, membaca tingkat suara dan gelombang mentah mikrofon (`mic`), mengubah audio menjadi teks offline (`speech`), mengakses internet lewat ponsel (`net`, permintaan HTTP asinkron), meminta pengguna mengetik teks lewat keyboard virtual, mengeluarkan bunyi buzzer, menyimpan state sementara maupun data persisten per aplikasi/game di NVS, dan menangani callback input.
 
 ## Membuat paket aplikasi/game
 
@@ -132,7 +132,7 @@ Kategori API:
 | Internet | permintaan HTTP/HTTPS lewat ponsel, asinkron | tabel `net` (`vyn.has("net.http")`) |
 | Aliran mikrofon | gelombang mentah int16 mono 8000 Hz (bukan rekaman) | tabel `mic` (`vyn.has("mic.stream")`) |
 | Suara ke teks | transkripsi offline di ponsel atas audio yang diberikan program | tabel `speech` (`vyn.has("speech.transcribe")`) |
-| Layanan platform | `storage`, `keyboard.request`, `app.keep_alive`, metadata `app` | tabel masing-masing; bukan data hardware |
+| Layanan platform | `loading`, `storage`, `keyboard.request`, `app.keep_alive`, metadata `app` | tabel masing-masing; bukan data hardware |
 | Orientasi layar | meminta orientasi tertentu selama aplikasi/game tampil | `vyn.request("display.orientation", ...)` atau `screen.lock_orientation(...)` |
 | Permukaan gambar | `screen.*` (kanvas warna 320x192 landscape atau 240x272 potret; posisi berupa piksel atau ekspresi relatif) | tabel `screen`; ukuran juga ada di `device.info` |
 
@@ -158,7 +158,7 @@ Satu bentuk request untuk semua data perangkat. Hasilnya selalu tabel envelope y
 
 `vyn.request` tidak melempar error Lua untuk kegagalan hardware atau parameter; periksa `ok`. Hanya argumen yang bukan string (nama) atau bukan tabel (params) yang melempar error. Pembungkus lama (`imu.angle()` dan lainnya) tetap berperilaku seperti sebelumnya: mengembalikan `nil` bila belum siap dan melempar error untuk parameter salah.
 
-Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `6`). `vyn.list()` juga memuat `net.http`, `speech.transcribe`, dan `mic.stream` bila perangkat mendukungnya.
+Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `7`). `vyn.list()` juga memuat `net.http`, `speech.transcribe`, dan `mic.stream` bila perangkat mendukungnya.
 
 ### Daftar resource v1
 
@@ -501,6 +501,100 @@ screen.text(14, 58, "Halo", screen.rgb(255, 220, 90), 2)
 Kapan memakai yang mana: koordinat absolut cocok untuk gambar piksel yang presisi (sprite, grid permainan, tata letak tetap). Posisi relatif cocok untuk antarmuka (header, kartu, tombol, teks tengah, status di sudut) karena tata letaknya mengikuti ukuran layar dan elemen di sekitarnya, dan tidak perlu menghitung ulang bila Anda mengubah satu ukuran.
 
 Tidak ada buffer gambar pribadi atau akses piksel arbitrer dari Lua.
+
+### Animasi loading bawaan (`loading`)
+
+Aplikasi bisa memakai animasi loading yang sama dengan milik sistem. Loading buatan sendiri dengan fungsi `screen.*` tetap boleh.
+
+| Fungsi | Tampilan |
+| --- | --- |
+| `loading.overlay(total [, opsi])` | Besar di tengah area aplikasi, latarnya digelapkan. |
+| `loading.custom(x, y, sisi, total [, opsi])` | Di dalam kotak 1:1 yang ukuran dan posisinya Anda tentukan, latar tidak digelapkan. |
+
+Keduanya **digambar per frame**: panggil di `draw()` selama proses berlangsung, paling akhir supaya berada di atas gambar lain. Berhenti dipanggil berarti loading hilang; tidak ada fungsi `show` / `hide`.
+
+#### `total`: ukuran data diketahui atau tidak
+
+`total` **wajib diisi**:
+
+- angka lebih besar dari 0: ukuran data diketahui. Satuannya bebas (byte, potongan, langkah), asal sama dengan `done`;
+- `false` (atau angka 0 ke bawah): tidak diketahui. **Cincin progres dan persentase dilarang.**
+
+Mengisi `nil` atau tipe lain menghasilkan runtime error. Hati-hati bila `total` berasal dari variabel: tulis `total or false` bila variabelnya bisa `nil`.
+
+#### Opsi
+
+| Field | Bawaan | Arti |
+| --- | --- | --- |
+| `anim` | `true` | Tiga lingkaran pelangi berputar. |
+| `ring` | `false` | Cincin progres. Butuh `total` yang diketahui. |
+| `done` | `0` | Bagian yang sudah selesai; dibatasi ke 0 sampai `total`. |
+| `number` | tidak ada | `"percent"` atau `"stopwatch"`. Hanya salah satu. `"percent"` butuh `total` yang diketahui. |
+| `since` | tidak ada | **Wajib** untuk `"stopwatch"`: nilai `input.millis()` saat proses dimulai. Simpan sekali saja, jangan diisi ulang tiap frame. |
+
+Stopwatch tampil dalam detik dengan satu angka di belakang koma, tanpa satuan. Persentase dibulatkan ke bawah, sehingga `100%` baru muncul saat `done` mencapai `total`.
+
+#### Ukuran dan posisi (`custom`)
+
+- `x, y` adalah titik acuan kotak (bawaan: pojok kiri-atas). Mendukung [ekspresi relatif](#sintaks-ekspresi) dan `screen.align`.
+- `sisi` adalah lebar sekaligus tinggi kotak, minimal 40 dan maksimal sisi terpendek area aplikasi (192 pada landscape, 240 pada potret). Persen dihitung dari sisi terpendek itu. Nilai di luar batas dijepit.
+- Kotak selalu digeser masuk ke dalam area aplikasi.
+- Ukuran dan posisi tiap komponen di dalam kotak diatur sistem agar muat: animasi dan cincin mengisi kotak, angka berada di bawah animasi (atau di tengah cincin bila `anim = false`), dan angka tanpa komponen lain berada di tengah.
+- Kotak ini menjadi `@prev`, sehingga bisa dipakai untuk menaruh teks di dekatnya.
+
+Pada `overlay`, ukuran dan posisinya tetap (animasi 120×120 di tengah, angka di bawahnya) dan hanya area aplikasi yang digelapkan; bar judul dan bar navigasi tidak.
+
+#### Nilai balik
+
+`true`, atau `false, alasan`:
+
+| `alasan` | Arti |
+| --- | --- |
+| `"total_unknown"` | `ring` atau `"percent"` diminta tanpa `total`. Bagian itu dibuang, komponen lain (bila ada) tetap digambar. |
+| `"empty"` | Tidak ada komponen untuk digambar. |
+| `"limit"` | Lebih dari 4 loading dalam satu frame. |
+
+#### Hal yang perlu diperhatikan
+
+- **Sentuhan tidak diblokir**, termasuk saat `overlay` tampil. Abaikan input di callback Anda selama proses berjalan.
+- Back tetap mengikuti aturan aplikasi; `loading` tidak membatalkan proses apa pun.
+- Panggil paling banyak satu `overlay` per frame (dua kali berarti latar digelapkan dua kali).
+- Jaga `sisi` dan urutan pemanggilan tetap sama antar frame. Mengubahnya membuat animasi mulai ulang atau ekornya meloncat.
+- **Di simulator,** `loading` belum tentu tersedia. Bila program juga dijalankan di sana, periksa dulu dengan `if loading then ... end`.
+
+#### Contoh
+
+Tekan SW untuk memulai. Tiga detik pertama ukuran data belum diketahui, sesudahnya diketahui.
+
+```lua
+local mulai = nil
+
+function on_sw(pressed)
+  if pressed and not mulai then mulai = input.millis() end
+end
+
+function draw()
+  screen.text(8, 8, "Tekan SW untuk mulai")
+  if not mulai then return end
+
+  local lama = input.millis() - mulai
+  if lama < 3000 then
+    loading.overlay(false, { number = "stopwatch", since = mulai })
+  elseif lama < 8000 then
+    loading.overlay(5000, { done = lama - 3000, ring = true, number = "percent" })
+  else
+    mulai = nil
+  end
+end
+```
+
+Versi kecil di pojok kanan atas, tanpa menutup layar:
+
+```lua
+screen.align("right", "top")
+loading.custom("100%-8", 8, 64, 200, { done = 50, ring = true, number = "percent" })
+screen.align()
+```
 
 ### Input
 
@@ -1383,6 +1477,7 @@ Thumbnail OLED berukuran 16×16 piksel, monokrom, MSB-first. Representasi hex-ny
 
 - Jangan pernah memasukkan kredensial, token, atau rahasia dalam source program. Ini berlaku juga untuk kunci API yang dipakai lewat `net`: source tersimpan di katalog dan dapat dibaca.
 - Sandbox tidak membuat input uploader/database aman secara otomatis. Aturan RTDB menentukan siapa yang dapat membaca dan menulis; hindari aturan publik untuk produksi.
+- Animasi loading bawaan (`loading`): maksimal 4 per frame, sisi kotak `custom` minimal 40 piksel.
 - Source program dibatasi 64 KiB, alokasi interpreter 512 KiB (48 KiB pada perangkat tanpa PSRAM), dan callback/initialization Lua masing-masing dibatasi sekitar 30.000 instruksi.
 - Satu-satunya jalur ke hardware adalah Device API (`vyn.request` dan pembungkusnya) serta kanvas `screen`. Operasi hardware terbatas ke layar, status input, permintaan teks lewat keyboard virtual (`keyboard.request`), suara ke teks (`speech`), buzzer, LED RGB, serta pembacaan sensor gerak, baterai, suhu chip, waktu, tingkat suara mikrofon, dan aliran gelombang mentah mikrofon (`mic`, ring buffer 2 detik; pembacaan semuanya hanya-baca). Satu-satunya jalur ke internet adalah `net` (HTTP/HTTPS lewat ponsel; maksimal 4 permintaan sekaligus, body permintaan ≤ 32 KiB, jawaban ≤ 96 KiB, header sensitif diblokir). Program tidak dapat mengakses Wi-Fi, socket, BLE langsung, filesystem, proses lain, atau GPIO arbitrer.
 - Internet (`net`): selalu periksa `ok` dan `data.success`; permintaan dibatalkan saat aplikasi ditutup; jangan membuat permintaan tiap frame; `max_response` ikut menentukan pemakaian memori Lua.
