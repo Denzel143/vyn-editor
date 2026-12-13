@@ -4485,14 +4485,17 @@ function __gc() collect(); collect() end
     // Digambar per frame di atas isi aplikasi. overlay: area aplikasi digelapkan, animasi 120x120 di tengah, angka di bawahnya (bar judul/navigasi tidak).
     // custom: kotak 1:1 (sisi 40..sisi terpendek area aplikasi) tanpa penggelapan; kotak ini menjadi @prev.
     const LOAD_MAX = 4, LOAD_MIN_SIDE = 40, OVERLAY_SIDE = 120;
-    const hsvRgb = (h, s, v) => {
-      h = ((h % 360) + 360) % 360; s /= 100; v /= 100;
-      const cc = v * s, xx = cc * (1 - Math.abs((h / 60) % 2 - 1)), m = v - cc; let r = 0, g = 0, b = 0;
-      if (h < 60) { r = cc; g = xx; } else if (h < 120) { r = xx; g = cc; } else if (h < 180) { g = cc; b = xx; } else if (h < 240) { g = xx; b = cc; } else if (h < 300) { r = xx; b = cc; } else { r = cc; b = xx; }
-      return (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+    // Cermin struct LoadFx + luaLoadingDraw() di INO: konstanta, tata letak, dan urutan gambar harus sama.
+    const LOAD_TRAIL = 12, LOAD_RING_R = 2, LOAD_FRAME_MS = 30, LOAD_SW_GAP = 6, LOAD_SW_H = 24;
+    const hue565 = h => {   // lcdHueColor()
+      h %= 360; if (h < 0) h += 360;
+      const hp = h / 60, x = 1 - Math.abs(hp % 2 - 1), k = Math.trunc(hp);
+      const [r, g, b] = k === 0 ? [1, x, 0] : k === 1 ? [x, 1, 0] : k === 2 ? [0, 1, x] : k === 3 ? [0, x, 1] : k === 4 ? [x, 0, 1] : [1, 0, x];
+      return R565(Math.trunc(r * 255), Math.trunc(g * 255), Math.trunc(b * 255));
     };
-    const loadDim = () => {   // gelapkan seluruh area aplikasi (~35% terang)
-      const k = 90;
+    const shade16 = (p, k) => ((((p & 0xF81F) * k) >> 4) & 0xF81F) | ((((p & 0x07E0) * k) >> 4) & 0x07E0);   // lcdShade16()
+    const loadDim = () => {   // gelapkan seluruh area aplikasi (LOAD_DIM_K = 5/16, setelah gamma panel ~93/256)
+      const k = 93;
       for (let y = 0; y < gLim; y++) {
         const o = (y + gOy) * gW;
         for (let x = 0; x < gW; x++) {
@@ -4501,34 +4504,68 @@ function __gc() collect(); collect() end
         }
       }
     };
-    const loadAnim = (cx, cy, d, now) => {   // tiga lingkaran pelangi berputar
-      const orbit = d * 0.24, rad = Math.max(2, Math.round(d * 0.1)), a0 = now / 900 * 2 * Math.PI;
-      for (let k = 0; k < 3; k++) {
-        const a = a0 + k * 2 * Math.PI / 3;
-        gcirc(Math.round(cx + Math.cos(a) * orbit), Math.round(cy + Math.sin(a) * orbit), rad, 1, c565(hsvRgb(now / 6 + k * 120, 100, 100)));
+    const loadFx = [];   // satu kanvas RGB565 per indikator dalam satu frame (luaLoadFx[])
+    const loadGfx = (dx, dy, sz, half, o) => {   // LoadFx::gfx(): kanvas sendiri (dengan ekor) lalu DIJUMLAHKAN ke layar
+      if (sz < 8) return;
+      const now = performance.now(), slot = loadN - 1;
+      let f = loadFx[slot];
+      if (!f || f.side !== sz || f.run !== runId) f = loadFx[slot] = { side: sz, run: runId, buf: new Uint16Array(sz * sz), t0: now, last: now - LOAD_FRAME_MS };
+      if (now - f.last >= LOAD_FRAME_MS) {
+        if (now - f.last > 250) f.buf.fill(0);
+        f.last = now;
+        const k = (sz / 2) / half, t = (now - f.t0) / 1000, C = sz >> 1;
+        if (!o.anim) f.buf.fill(0);
+        else for (let i = 0; i < f.buf.length; i++) f.buf[i] = shade16(f.buf[i], LOAD_TRAIL);
+        const save = [gBuf, gW, gLim, gOy];
+        gBuf = f.buf; gW = sz; gLim = sz; gOy = 0;
+        if (o.ring) {   // LoadFx::ring()
+          const RR = 54 * k, lim = o.permil * 0.36, dot = Math.max(1, Math.round(LOAD_RING_R * k)), col = hue565(t * 60 + 180);
+          for (let d = 0; d < 360; d += 3) {
+            const a = (d - 90) * 0.0174533;
+            gcirc(C + Math.round(RR * Math.cos(a)), C + Math.round(RR * Math.sin(a)), dot, 1, d <= lim ? col : 0x2104);
+          }
+        }
+        if (o.anim) {   // LoadFx::anim()
+          const ang = t * 3.2, rad = Math.trunc((8 + Math.trunc(1.5 * Math.sin(t * 4))) * k), dots = [];
+          for (let i = 0; i < 3; i++) {
+            const a = ang + i * 2.0944, R = (24 + 13 * Math.sin(t * 2.1 + i * 1.3)) * k;
+            dots.push([C + Math.trunc(R * Math.cos(a)), C + Math.trunc(R * Math.sin(a)), hue565(t * 60 + i * 120)]);
+          }
+          for (const [x, y, c] of dots) gcirc(x, y, rad + Math.round(4 * k), 1, shade16(c, 5));   // LOAD_GLOW
+          for (const [x, y, c] of dots) gcirc(x, y, rad + Math.round(2 * k), 1, shade16(c, 9));
+          for (const [x, y, c] of dots) gcirc(x, y, rad, 1, c);
+        }
+        [gBuf, gW, gLim, gOy] = save;
+      }
+      for (let r = 0; r < sz; r++) for (let c = 0; c < sz; c++) {
+        const s = f.buf[r * sz + c], x = dx + c, y = dy + r;
+        if (!s || x < 0 || y < 0 || x >= gW || y >= gLim) continue;
+        const i = (y + gOy) * gW + x, d = gBuf[i], p = PX565[s];
+        const add = sh => Math.min(255, ((d >>> sh) & 255) + ((p >>> sh) & 255));
+        gBuf[i] = (0xFF000000 | (add(16) << 16) | (add(8) << 8) | add(0)) >>> 0;
       }
     };
-    const loadRing = (cx, cy, rOut, th, frac) => {   // cincin progres: mulai dari atas, searah jarum jam
-      const rIn = Math.max(1, rOut - th), track = c565(0x2A2D3A);
-      for (let y = -rOut; y <= rOut; y++) for (let x = -rOut; x <= rOut; x++) {
-        const d2 = x * x + y * y; if (d2 > rOut * rOut || d2 < rIn * rIn) continue;
-        let a = Math.atan2(x, -y); if (a < 0) a += 2 * Math.PI;
-        const f = a / (2 * Math.PI);
-        gpx(cx + x, cy + y, f <= frac ? c565(hsvRgb(180 + f * 120, 85, 100)) : track);
+    const loadText = (cx, y, str, ts) => gtext(cx - str.length * 3 * ts, y, str, c565(0xFFFFFF), ts);   // LoadFx::text()
+    const loadBox = (bx, by, size, o) => {   // LoadFx::box(): gaya custom
+      const hasNum = !!o.num, hasGfx = o.anim || o.ring, half = o.ring ? 56 : 50;
+      let cols = o.kindNum === "percent" ? 4 : 5; if (o.num.length > cols) cols = o.num.length;
+      const inside = hasNum && hasGfx && !o.anim, div = (a, b) => Math.trunc(a / b);
+      let g = hasGfx ? size : 0, ts = 1, ty = 0;
+      if (hasNum) {
+        ts = !hasGfx ? div(size, 6 * cols) : inside ? div(div(size * 7, 10), 6 * cols) : div(size, 60);
+        while (ts > 1 && 6 * cols * ts > size) ts--;
+        if (ts < 1) ts = 1;
+        if (hasGfx && !inside) { g = size - 8 * ts - 2 * ts; ty = by + size - 8 * ts; }
+        else ty = by + div(size - 8 * ts, 2);
       }
+      if (hasGfx) loadGfx(bx + div(size - g, 2), by, g, half, o);
+      if (hasNum) loadText(bx + div(size, 2), ty, o.num, ts);
     };
-    const loadNum = (cx, y, str, sz) => gtext(Math.round(cx - str.length * 6 * sz / 2), y, str, c565(0xFFFFFF), sz);
-    const loadDraw = (kind, bx, by, side, o) => {
-      const now = performance.now(), cx = bx + side / 2, cy = by + side / 2;
-      const sz = kind === "overlay" ? 2 : Math.max(1, Math.min(3, Math.floor(side / 56)));
-      const numH = 8 * sz, th = Math.max(3, Math.round(side / 14));
-      if (o.ring) loadRing(Math.round(cx), Math.round(cy), Math.floor(side / 2) - 1, th, o.frac);
-      const innerD = o.ring ? side - 2 * th - 6 : side, innerTop = cy - innerD / 2;
-      if (o.anim) {
-        const animD = o.num ? innerD - numH - 4 : innerD;
-        loadAnim(cx, innerTop + animD / 2, animD, now);
-        if (o.num) loadNum(cx, Math.round(innerTop + animD + 4), o.num, sz);
-      } else if (o.num) loadNum(cx, Math.round(cy - numH / 2), o.num, sz);
+    const loadOverlay = o => {   // luaLoadingDraw() dengan size 0: animasi 120x120, angka di strip BAWAHNYA
+      loadDim();
+      const gy = Math.trunc((AH - OVERLAY_SIDE - LOAD_SW_H) / 2);
+      if (o.anim || o.ring) loadGfx(Math.trunc((LW - OVERLAY_SIDE) / 2), gy, OVERLAY_SIDE, 60, o);
+      if (o.num) loadText(Math.trunc(LW / 2), gy + OVERLAY_SIDE + LOAD_SW_GAP, o.num, 2);
     };
     const host = () => ({
       appid: $("id").value.trim(), appname: $("name").value.trim(),
@@ -4622,16 +4659,17 @@ function __gc() collect(); collect() end
         let wantAnim = nil(anim) ? true : anim !== false, wantRing = !nil(ring) && ring !== false, num = "", dropped = false;
         if (wantRing && !known) { wantRing = false; dropped = true; }
         if (number === "percent") { if (known) num = Math.floor(Q(nil(done) ? 0 : done, 0, tot) * 100 / tot) + "%"; else dropped = true; }
-        else if (number === "stopwatch") num = (Math.max(0, Math.floor(performance.now() - t0) - since) / 1000).toFixed(1);
+        else if (number === "stopwatch") { const tenths = Math.floor(Math.max(0, Math.floor(performance.now() - t0) - since) / 100); num = Math.floor(tenths / 10) + "." + (tenths % 10); }
         if (!wantAnim && !wantRing && !num) return dropped ? "total_unknown" : "empty";
         if (loadN >= LOAD_MAX) return "limit";
         loadN++;
-        const frac = known ? Q(nil(done) ? 0 : done, 0, tot) / tot : 0;
+        const permil = known ? Math.floor(Q(nil(done) ? 0 : done, 0, tot) * 1000 / tot) : -1;
+        const opts = { anim: wantAnim, ring: wantRing, num, kindNum: number, permil };
         if (isC) {
           const bx0 = placeBox(x, y, side, side), bx = Math.max(0, Math.min(LW - side, bx0.x)), by = Math.max(0, Math.min(AH - side, bx0.y));
-          loadDraw("custom", bx, by, side, { anim: wantAnim, ring: wantRing, num, frac }); gPrev = { x: bx, y: by, w: side, h: side };
+          loadBox(bx, by, side, opts); gPrev = { x: bx, y: by, w: side, h: side };
         } else {
-          loadDim(); loadDraw("overlay", Math.floor((LW - side) / 2), Math.floor((AH - side) / 2), side, { anim: wantAnim, ring: wantRing, num, frac });
+          loadOverlay(opts);
         }
         return dropped ? "total_unknown" : true;
       },
