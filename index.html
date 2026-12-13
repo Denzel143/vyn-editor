@@ -1469,6 +1469,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
                 urlencode: "s", base64: "s", unbase64: "s", basic_auth: "s|s" },   // request/get/head/delete/post/put/patch dicek khusus di checkApiCall
       vyn:    { request: "s", has: "s", list: "", version: null },
       nav:    { page: "", start: "", reset: "", push: "", replace: "", pop: "", pop_to: "", back: "", exit: "", current: "", params: "", depth: "", stack: "", can_back: "", has: "", in_stack: "" },   // nav.page/start/reset/push/replace/pop_to/has/in_stack dicek khusus di checkApiCall (nama laman 1..16 karakter)
+      loading: { overlay: "", custom: "" },   // loading.overlay(total [, opsi]) / loading.custom(x, y, sisi, total [, opsi]) dicek khusus di checkApiCall
       app:    { id: null, name: null, keep_alive: "", exit: "" }
     };
     // Device API v2: nama resource sama dengan skema src/vyn_api.cpp
@@ -1481,7 +1482,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       utf8:   set("char charpattern codepoint len offset codes")
     };
     const FORBIDDEN = set("load loadstring loadfile dofile require io os package coroutine debug collectgarbage print warn rawset setmetatable getmetatable");
-    const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech net vyn nav app");
+    const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech net vyn nav app loading");
     const CALLBACKS = { draw: [], on_touch: ["pad", "touched"], on_sw: ["pressed"], on_swipe: ["direction"], on_encoder: ["step"], on_text: ["text", "submitted"], on_pointer: ["state", "x", "y"], on_resize: ["width", "height", "orientation"], on_back: [] };   // on_back global = aplikasi lama tanpa nav.page; di laman: handler on_back milik laman
     const HINTS = { unpack: "gunakan table.unpack", loadstring: "", setfenv: "tidak ada di Lua 5.4", getfenv: "tidak ada di Lua 5.4", bit: "gunakan operator & | ~ << >>", bit32: "gunakan operator & | ~ << >>" };
 
@@ -1689,6 +1690,41 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           else if ((fnn === "start" || fnn === "reset" || fnn === "push" || fnn === "replace") && args.length > 2) add("warning", t.line, t.col, `${name} hanya memakai 2 argumen (nama, params); sisanya diabaikan`);
           return;
         }
+        if (/^loading\.(overlay|custom)$/.test(name)) {   // overlay(total [, opsi]) | custom(x, y, sisi, total [, opsi]); total WAJIB: angka > 0 atau false
+          const isC = name === "loading.custom", need = isC ? 4 : 1, ti = need - 1, oi = need, at = a => ({ line: a.line || t.line, col: a.col || t.col });
+          const lastA = args[args.length - 1], multiA = lastA && (lastA.kind === "call" || lastA.kind === "vararg");
+          if (!multiA && args.length < need) { add("error", t.line, t.col, `${name} membutuhkan ${need} argumen (${isC ? "x, y, sisi, total [, opsi]" : "total [, opsi]"}); total wajib diisi (angka > 0 atau false)`); return; }
+          if (!multiA && args.length > need + 1) add("warning", t.line, t.col, `${name} hanya memakai ${need + 1} argumen; sisanya diabaikan`);
+          if (isC) [0, 1, 2].forEach(i => {
+            const a = args[i]; if (!a) return; const pa = at(a);
+            if (a.kind === "str") { const e = lintPos(a.value); if (e) add("error", pa.line, pa.col, `argumen ke-${i + 1} ${name}: ${e}`); }
+            else if (a.kind === "lit" || a.kind === "table" || a.kind === "func") add("error", pa.line, pa.col, `argumen ke-${i + 1} ${name} tidak valid (harus angka atau string ekspresi relatif)`);
+            else if (i === 2 && a.kind === "num" && (a.value < 40)) add("warning", pa.line, pa.col, `${name}: sisi minimal 40 piksel (nilai lebih kecil dijepit ke 40)`);
+          });
+          const tt = args[ti]; let totalUnknown = false;
+          if (tt) {
+            const pt = at(tt);
+            if (tt.kind === "lit" && tt.value === "nil") add("error", pt.line, pt.col, `argumen ke-${ti + 1} ${name} (total) tidak boleh nil: isi angka > 0 atau false (tulis "total or false" bila variabelnya bisa nil)`);
+            else if (tt.kind === "str" || tt.kind === "table" || tt.kind === "func" || (tt.kind === "lit" && tt.value === "true")) add("error", pt.line, pt.col, `argumen ke-${ti + 1} ${name} (total) harus angka > 0 atau false`);
+            else if ((tt.kind === "lit" && tt.value === "false") || (tt.kind === "num" && tt.value <= 0)) totalUnknown = true;
+          }
+          const ob = args[oi];
+          if (ob) {
+            const po = at(ob);
+            if (ob.kind === "num" || ob.kind === "str" || ob.kind === "func" || (ob.kind === "lit" && ob.value !== "nil")) add("error", po.line, po.col, `argumen ke-${oi + 1} ${name} harus tabel opsi { anim, ring, done, number, since }`);
+            else if (ob.kind === "table" && ob.fields) {
+              const f = ob.fields, truthyLit = n => n && !(n.kind === "lit" && (n.value === "false" || n.value === "nil"));
+              Object.keys(f).forEach(k => { if (!/^(anim|ring|done|number|since)$/.test(k)) add("warning", at(f[k]).line, at(f[k]).col, `${name}: opsi "${k}" tidak dikenal (anim, ring, done, number, since)`); });
+              const num = f.number && f.number.kind === "str" ? f.number.value : null;
+              if (f.number && f.number.kind === "str" && num !== "percent" && num !== "stopwatch") add("error", at(f.number).line, at(f.number).col, `${name}: number harus "percent" atau "stopwatch"`);
+              if (num === "stopwatch" && !f.since) add("error", at(f.number).line, at(f.number).col, `${name}: number = "stopwatch" wajib disertai since = input.millis() saat proses dimulai`);
+              if (num === "stopwatch" && f.since && f.since.kind === "call") add("warning", at(f.since).line, at(f.since).col, `${name}: since sebaiknya disimpan sekali saat proses dimulai, jangan diisi ulang tiap frame`);
+              if (totalUnknown && (truthyLit(f.ring) || num === "percent")) add("warning", at(f.ring || f.number).line, at(f.ring || f.number).col, `${name}: cincin progres dan persentase dilarang bila total tidak diketahui (bagian itu dibuang, hasilnya false, "total_unknown")`);
+              if (f.anim && f.anim.kind === "lit" && f.anim.value === "false" && !truthyLit(f.ring) && !f.number) add("warning", at(f.anim).line, at(f.anim).col, `${name}: tanpa anim, ring, dan number tidak ada komponen untuk digambar (hasilnya false, "empty")`);
+            }
+          }
+          return;
+        }
         if (name === "keyboard.request") {   // keyboard.request(prompt [, initial [, max_len]]): argumen ke-2 dan ke-3 opsional
           if (!args.length) { add("error", t.line, t.col, "keyboard.request membutuhkan minimal 1 argumen (prompt)"); return; }
           if (args.length > 3) add("warning", t.line, t.col, "keyboard.request hanya memakai 3 argumen (prompt, initial, max_len); sisanya diabaikan");
@@ -1754,7 +1790,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           if (!args.length) { add("error", t.line, t.col, "vyn.request membutuhkan minimal 1 argumen (nama resource)"); return; }
           if (args.length > 2) add("warning", t.line, t.col, "vyn.request hanya memakai 2 argumen (resource, params); sisanya diabaikan");
           const a = args[0], b = args[1];
-          if (a.kind === "str" && !VYN_RES.has(a.value)) add("warning", a.line || t.line, a.col || t.col, `vyn.request: resource "${a.value}" tidak dikenal di Device API v6 (hasilnya error=\"unknown_resource\")`);
+          if (a.kind === "str" && !VYN_RES.has(a.value)) add("warning", a.line || t.line, a.col || t.col, `vyn.request: resource "${a.value}" tidak dikenal di Device API v7 (hasilnya error=\"unknown_resource\")`);
           else if (a.kind === "num" || a.kind === "table" || a.kind === "func" || a.kind === "lit") add("error", a.line || t.line, a.col || t.col, "argumen ke-1 vyn.request harus string (nama resource)");
           if (b && (b.kind === "num" || b.kind === "str" || b.kind === "func")) add("error", b.line || t.line, b.col || t.col, "argumen ke-2 vyn.request harus tabel params");
           return;
@@ -1909,15 +1945,15 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       }
 
       function parseTable() {
-        const open = toks[p++];
+        const open = toks[p++], fields = Object.create(null);   // fields: nama -> node ekspresi (dipakai pengecekan opsi loading.*)
         while (!is("}")) {
           if (is("[")) { p++; parseExpr(); expect("]"); expect("="); parseExpr(); }
-          else if (tok().t === "name" && peek().t === "op" && peek().v === "=") { p += 2; parseExpr(); }
+          else if (tok().t === "name" && peek().t === "op" && peek().v === "=") { const key = tok().v; p += 2; fields[key] = parseExpr(); }
           else parseExpr();
           if (!accept(",") && !accept(";")) break;
         }
         expect("}", open);
-        return { kind: "table", line: open.line, col: open.col };
+        return { kind: "table", fields, line: open.line, col: open.col };
       }
 
       function parseArgs() {
@@ -2464,7 +2500,7 @@ storage = {
 -- ===== LAPISAN 2: broker Device API (skema IDENTIK dengan src/vyn_api.cpp) =====
 -- ===== LAPISAN 1: HAL simulator = fungsi host H.* (nilai dari slider/kontrol simulator); hanya broker yang memanggilnya =====
 local ipairs, pairs, error, tsort, huge = ipairs, pairs, error, table.sort, math.huge   -- salinan lokal: program tidak bisa merusak broker dengan menimpa global
-local VER, RES, floor = 6, {}, math.floor
+local VER, RES, floor = 7, {}, math.floor
 local spack, sunpack = string.pack, string.unpack
 local function f32(x) return (sunpack("<f", spack("<f", x))) end   -- nilai float firmware = float32
 -- field: {nama, tipe, min, max}; param: {nama, tipe, min, max, wajib}
@@ -3253,6 +3289,24 @@ function __navtitle()   -- navCurrentTitle(): judul laman aktif untuk bar atas (
 end
 function __navinfo() return pcount .. "|" .. (depth > 0 and stack[1].name or "") end
 app = { id = H.appid, name = H.appname, keep_alive = H.keep, exit = function() H.navexit() end }
+-- ===== LOADING (loading.*) : API 7 =====
+-- Animasi loading bawaan sistem. Digambar PER FRAME (panggil di draw(), paling akhir); berhenti dipanggil = hilang. Validasi tipe dan batas ada di host (H.gload).
+-- Mengembalikan true, atau false + alasan ("total_unknown" / "empty" / "limit"). total wajib: angka > 0 (diketahui) atau false/angka <= 0 (tidak diketahui); nil = runtime error.
+local function lopts(fn, ai, o)
+  if o == nil then return {} end
+  if type(o) ~= "table" then error("bad argument #" .. ai .. " to '" .. fn .. "' (table expected, got " .. type(o) .. ")", 0) end
+  return o
+end
+local function lresult(r) if r == true then return true end return false, r end
+loading = {
+  overlay = function(total, o)
+    o = lopts("overlay", 2, o)
+    return lresult(H.gload("overlay", nil, nil, nil, total, o.anim, o.ring, o.done, o.number, o.since))
+  end,
+  custom = function(x, y, side, total, o)
+    o = lopts("custom", 5, o)
+    return lresult(H.gload("custom", x, y, side, total, o.anim, o.ring, o.done, o.number, o.since))
+  end }
 -- dibuang firmware (removeGlobal): dofile loadfile load collectgarbage print warn rawset setmetatable getmetatable
 for _, n in ipairs({"load","loadstring","loadfile","dofile","require","io","os","package","coroutine","debug","collectgarbage","print","warn","rawset","setmetatable","getmetatable"}) do _G[n] = nil end
 string.dump = nil
@@ -3352,6 +3406,7 @@ function __gc() collect(); collect() end
     let gpen = c565(0xFFFFFF), gOy = TOP, gLim = AH, gBuf = rgbBuf, gW = LW;   // gBuf/gW = buffer & lebar (stride) target primitif gambar
     // Posisi relatif (cermin app_lua.cpp): elemen bernama, @prev, dan perataan; direset tiap frame di appBegin()
     let gMarks = new Map(), gPrev = { x: 0, y: 0, w: LW, h: AH }, gAlH = 0, gAlV = 0;
+    let loadN = 0;   // jumlah loading.* yang digambar pada frame ini (maks 4, direset di appBegin)
     // ---------- Wallpaper & palet tema (port lcdGenProc / lcdDeriveWall / lcdPal / lcdLerp / lcdDimC dari INO) ----------
     const R565 = (r, g, b) => (((r & 0xF8) << 8) | ((g & 0xFC) << 3) | ((b & 0xFF) >> 3)) & 0xFFFF;
     const cl8 = v => { v = Math.trunc(v); return v < 0 ? 0 : v > 255 ? 255 : v; };
@@ -3539,7 +3594,7 @@ function __gc() collect(); collect() end
       gOy = NAVT; gLim = NAVH;                         // bar navigasi bawah (24 baris terbawah): kosong, handle + tombol rotate digambar navDraw()
       gfill(0, 0, LW, NAVH, c565(0x080808)); ghl(0, 0, LW, c565(0x00FFFF));
       gOy = TOP; gLim = AH; gpen = c565(0xFFFFFF);
-      gMarks = new Map(); gPrev = { x: 0, y: 0, w: LW, h: AH }; gAlH = gAlV = 0;   // layoutReset()
+      gMarks = new Map(); gPrev = { x: 0, y: 0, w: LW, h: AH }; gAlH = gAlV = 0; loadN = 0;   // layoutReset() + hitungan loading per frame
     };
     // Kotak navigasi (cermin lcdNavDraw di INO): 22 px di tengah bar bawah, mengikuti jari saat diseret.
     const navPick = (dx, dy) => (dy < -26 && -dy >= Math.abs(dx)) ? 1 : (dx < -30 && -dx > Math.abs(dy)) ? 2 : (dx > 30 && dx > Math.abs(dy)) ? 3 : 0;   // 1 Home, 2 Back, 3 Recents
@@ -4426,6 +4481,55 @@ function __gc() collect(); collect() end
       const n = NI(v, fn, i); if (n < 0 || n > 0xFFFFFF) throw argErr(fn, i, "color must be 0..0xFFFFFF (use screen.rgb)"); return c565(n);
     };
     const SZ = (v, fn, i) => (v === undefined || v === null) ? 1 : Q(NI(v, fn, i), 1, 4);
+    // ===== LOADING BAWAAN (API 7): loading.overlay / loading.custom =====
+    // Digambar per frame di atas isi aplikasi. overlay: area aplikasi digelapkan, animasi 120x120 di tengah, angka di bawahnya (bar judul/navigasi tidak).
+    // custom: kotak 1:1 (sisi 40..sisi terpendek area aplikasi) tanpa penggelapan; kotak ini menjadi @prev.
+    const LOAD_MAX = 4, LOAD_MIN_SIDE = 40, OVERLAY_SIDE = 120;
+    const hsvRgb = (h, s, v) => {
+      h = ((h % 360) + 360) % 360; s /= 100; v /= 100;
+      const cc = v * s, xx = cc * (1 - Math.abs((h / 60) % 2 - 1)), m = v - cc; let r = 0, g = 0, b = 0;
+      if (h < 60) { r = cc; g = xx; } else if (h < 120) { r = xx; g = cc; } else if (h < 180) { g = cc; b = xx; } else if (h < 240) { g = xx; b = cc; } else if (h < 300) { r = xx; b = cc; } else { r = cc; b = xx; }
+      return (Math.round((r + m) * 255) << 16) | (Math.round((g + m) * 255) << 8) | Math.round((b + m) * 255);
+    };
+    const loadDim = () => {   // gelapkan seluruh area aplikasi (~35% terang)
+      const k = 90;
+      for (let y = 0; y < gLim; y++) {
+        const o = (y + gOy) * gW;
+        for (let x = 0; x < gW; x++) {
+          const p = gBuf[o + x];
+          gBuf[o + x] = (0xFF000000 | ((((p >> 16) & 255) * k >> 8) << 16) | ((((p >> 8) & 255) * k >> 8) << 8) | (((p & 255) * k) >> 8)) >>> 0;
+        }
+      }
+    };
+    const loadAnim = (cx, cy, d, now) => {   // tiga lingkaran pelangi berputar
+      const orbit = d * 0.24, rad = Math.max(2, Math.round(d * 0.1)), a0 = now / 900 * 2 * Math.PI;
+      for (let k = 0; k < 3; k++) {
+        const a = a0 + k * 2 * Math.PI / 3;
+        gcirc(Math.round(cx + Math.cos(a) * orbit), Math.round(cy + Math.sin(a) * orbit), rad, 1, c565(hsvRgb(now / 6 + k * 120, 100, 100)));
+      }
+    };
+    const loadRing = (cx, cy, rOut, th, frac) => {   // cincin progres: mulai dari atas, searah jarum jam
+      const rIn = Math.max(1, rOut - th), track = c565(0x2A2D3A);
+      for (let y = -rOut; y <= rOut; y++) for (let x = -rOut; x <= rOut; x++) {
+        const d2 = x * x + y * y; if (d2 > rOut * rOut || d2 < rIn * rIn) continue;
+        let a = Math.atan2(x, -y); if (a < 0) a += 2 * Math.PI;
+        const f = a / (2 * Math.PI);
+        gpx(cx + x, cy + y, f <= frac ? c565(hsvRgb(180 + f * 120, 85, 100)) : track);
+      }
+    };
+    const loadNum = (cx, y, str, sz) => gtext(Math.round(cx - str.length * 6 * sz / 2), y, str, c565(0xFFFFFF), sz);
+    const loadDraw = (kind, bx, by, side, o) => {
+      const now = performance.now(), cx = bx + side / 2, cy = by + side / 2;
+      const sz = kind === "overlay" ? 2 : Math.max(1, Math.min(3, Math.floor(side / 56)));
+      const numH = 8 * sz, th = Math.max(3, Math.round(side / 14));
+      if (o.ring) loadRing(Math.round(cx), Math.round(cy), Math.floor(side / 2) - 1, th, o.frac);
+      const innerD = o.ring ? side - 2 * th - 6 : side, innerTop = cy - innerD / 2;
+      if (o.anim) {
+        const animD = o.num ? innerD - numH - 4 : innerD;
+        loadAnim(cx, innerTop + animD / 2, animD, now);
+        if (o.num) loadNum(cx, Math.round(innerTop + animD + 4), o.num, sz);
+      } else if (o.num) loadNum(cx, Math.round(cy - numH / 2), o.num, sz);
+    };
     const host = () => ({
       appid: $("id").value.trim(), appname: $("name").value.trim(),
       // DISPLAY v2: argumen koordinat dijepit ke ±2000 (seperti coord() di app_lua.cpp); warna opsional = warna pena
@@ -4505,6 +4609,32 @@ function __gc() collect(); collect() end
         return PO(e, "screen.rel", 1, ax);
       },
       gbox: (n, k) => { n = Sx(n, "screen.box", 1); const b = boxOf(n); if (!b) throw argErr("screen.box", 1, "unknown element"); return [b.x, b.y, b.w, b.h][k - 1]; },
+      // loading.overlay(total [, opsi]) / loading.custom(x, y, sisi, total [, opsi]) -> true, atau alasan ("total_unknown" / "empty" / "limit")
+      gload: (kind, x, y, side, total, anim, ring, done, number, since) => {
+        const isC = kind === "custom", fn = isC ? "loading.custom" : "loading.overlay", ti = isC ? 4 : 1, oi = ti + 1, nil = v => v === undefined || v === null;
+        if (isC) { x = PX(x, fn, 1); y = PY(y, fn, 2); side = Q(PR(side, fn, 3), LOAD_MIN_SIDE, Math.min(LW, AH)); } else side = OVERLAY_SIDE;
+        let known = false, tot = 0;   // total wajib: angka > 0 = diketahui; false atau angka <= 0 = tidak diketahui; selain itu runtime error
+        if (typeof total === "number") { if (Number.isNaN(total)) throw argErr(fn, ti, "number expected, got nan"); if (total > 0) { known = true; tot = total; } }
+        else if (total !== false) throw argErr(fn, ti, `number or false expected, got ${tname(total)} (use total or false)`);
+        if (!nil(done) && typeof done !== "number") throw argErr(fn, oi, `options.done must be a number, got ${tname(done)}`);
+        if (!nil(number) && number !== "percent" && number !== "stopwatch") throw argErr(fn, oi, 'options.number must be "percent" or "stopwatch"');
+        if (number === "stopwatch" && typeof since !== "number") throw argErr(fn, oi, "options.since (input.millis() at start) is required for stopwatch");
+        let wantAnim = nil(anim) ? true : anim !== false, wantRing = !nil(ring) && ring !== false, num = "", dropped = false;
+        if (wantRing && !known) { wantRing = false; dropped = true; }
+        if (number === "percent") { if (known) num = Math.floor(Q(nil(done) ? 0 : done, 0, tot) * 100 / tot) + "%"; else dropped = true; }
+        else if (number === "stopwatch") num = (Math.max(0, Math.floor(performance.now() - t0) - since) / 1000).toFixed(1);
+        if (!wantAnim && !wantRing && !num) return dropped ? "total_unknown" : "empty";
+        if (loadN >= LOAD_MAX) return "limit";
+        loadN++;
+        const frac = known ? Q(nil(done) ? 0 : done, 0, tot) / tot : 0;
+        if (isC) {
+          const bx0 = placeBox(x, y, side, side), bx = Math.max(0, Math.min(LW - side, bx0.x)), by = Math.max(0, Math.min(AH - side, bx0.y));
+          loadDraw("custom", bx, by, side, { anim: wantAnim, ring: wantRing, num, frac }); gPrev = { x: bx, y: by, w: side, h: side };
+        } else {
+          loadDim(); loadDraw("overlay", Math.floor((LW - side) / 2), Math.floor((AH - side) / 2), side, { anim: wantAnim, ring: wantRing, num, frac });
+        }
+        return dropped ? "total_unknown" : true;
+      },
       // screen.width()/height(): area aplikasi menurut orientasi aktif (320x192 landscape / 240x272 potret)
       gw: () => LW, gh: () => AH, gori: () => portrait ? "portrait" : "landscape", gport: () => portrait,
       // display.orientation (broker -> HAL): hanya mencatat permintaan; lockTick() memutar SEMENTARA per frame (seperti appOrientTick di INO)
