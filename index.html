@@ -3666,9 +3666,24 @@ function __gc() collect(); collect() end
       gOy = TOP; gLim = AH; gpen = c565(0xFFFFFF);
       gMarks = new Map(); gPrev = { x: 0, y: 0, w: LW, h: AH }; gAlH = gAlV = 0; loadN = 0;   // layoutReset() + hitungan loading per frame
     };
+    // Bar quick panel / status (cermin ringkas nvStatusBar di INO): jam, sinyal, baterai; 20 px paling atas
+    const sbDraw = () => {
+      gBuf = rgbBuf; gW = LW; gOy = 0; gLim = LH;
+      const white = c565(0xFFFFFF), mode = $("simTimeMode").value, n = new Date();
+      const tm = mode === "none" ? "--:--" : (mode === "manual" && $("simTimeVal").value.slice(11, 16)) || `${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`;
+      gfill(0, 0, LW, 20, c565(0x101116));
+      gtext(8, 6, tm, white, 1);
+      const pct = Math.max(0, Math.min(100, Math.round(val("bat")))), bx = LW - 34, label = pct + "%";
+      grrect(bx, 5, 24, 11, 2, false, white); gfill(bx + 24, 8, 2, 5, white);
+      gfill(bx + 2, 7, Math.round(pct / 5), 7, c565(pct < 20 ? 0xEF4444 : 0xD0BCFF));
+      gtext(bx - 4 - label.length * 6, 6, label, white, 1);
+      const wx = bx - 10 - label.length * 6 - 15, sig = c565($("simPhone").checked ? 0xD0BCFF : 0x5A5A5A);
+      for (let i = 0; i < 4; i++) gfill(wx + i * 4, 13 - i * 3, 3, 3 + i * 3, sig);
+    };
     // Kotak navigasi (cermin lcdNavDraw di INO): 22 px di tengah bar bawah, mengikuti jari saat diseret.
     const navPick = (dx, dy) => (dy < -26 && -dy >= Math.abs(dx)) ? 1 : (dx < -30 && -dx > Math.abs(dy)) ? 2 : (dx > 30 && dx > Math.abs(dy)) ? 3 : 0;   // 1 Home, 2 Back, 3 Recents
     const navDraw = () => {
+      sbDraw();
       gOy = 0; gLim = LH;
       const drag = NAV.drag, ink = c565(0x12131A), fg = c565(0xE8E6EE), acc = c565(0xD0BCFF), surf = c565(0x24252D);
       const ox = drag ? Math.max(-48, Math.min(48, NAV.dx)) : 0, oy = drag ? Math.max(-48, Math.min(0, NAV.dy)) : 0;
@@ -4942,11 +4957,21 @@ function __gc() collect(); collect() end
       const bg = c565(0x101116), surf = c565(0x1E1F26), surf2 = c565(0x30313A), sub = c565(0xB4B3BE), acc = c565(0xD0BCFF), white = c565(0xFFFFFF);
       gBuf = rgbBuf; gW = LW; gOy = 0; gLim = LH;
       gfill(0, 0, LW, LH, c565(0x060608));
+      if (ask.shot && ask.shot.w === LW) for (let i = 0; i < ask.shot.px.length; i++) rgbBuf[i] = (((ask.shot.px[i] >>> 1) & 0x7F7F7F) | 0xFF000000) >>> 0;   // frame aplikasi yang dijeda, diredupkan
       grrect(x, y, w, 188, 20, true, surf); grrect(x, y, w, 188, 20, false, surf2);
       const px = permIcon();
       for (let i = 0; i < 256; i++) if (px[i] >>> 24) gfill(mid - 16 + (i & 15) * 2, y + 8 + (i >> 4) * 2, 2, 2, (px[i] | 0xFF000000) >>> 0);
       const center = (ty, str, col, sz) => gtext(mid - str.length * 3 * sz, ty, str, col, sz);
       center(y + 44, ($("name").value.trim() || "Program").slice(0, Math.floor((w - 24) / 6)), sub, 1);
+      if (ask.blocked) {
+        center(y + 57, "App blocked", c565(0xEF4444), 2);
+        center(y + 82, "Permission not declared.", white, 1);
+        center(y + 106, ask.blocked.slice(0, Math.floor((w - 24) / 6)), acc, 1);
+        center(y + 132, "Update the app to run it.", sub, 1);
+        grrect(x + 12, y + 150, w - 24, 32, 16, true, ask.press === 0 ? sub : acc);
+        center(y + 158, "OK", bg, 2);
+        gOy = NAVT; gLim = NAVH; navDraw(); blit(); return;
+      }
       center(y + 57, it.id === "mic" ? "Use microphone?" : it.id === "speech" ? "Speech to text?" : "Use the internet?", white, 2);
       if (ask.list.length > 1) { const c = `${ask.i + 1} of ${ask.list.length}`; gtext(x + w - 14 - c.length * 6, y + 14, c, sub, 1); }
       let rest = it.why; const maxc = Math.floor((w - 24) / 6);
@@ -4972,6 +4997,7 @@ function __gc() collect(); collect() end
     };
     const permAnswer = allow => {
       if (!ask) return;
+      if (ask.blocked) { permCancel(); return; }
       const it = ask.list[ask.i];
       ask.result[it.id] = allow ? "granted" : "denied";
       beep(allow ? 2200 : 1400, 40);
@@ -4980,9 +5006,9 @@ function __gc() collect(); collect() end
       const a = ask; ask = null; a.done(a.result);
     };
     const permCancel = () => { if (!ask) return; const a = ask; ask = null; a.done(null); idle(); };
-    const permAsk = list => new Promise(done => {
-      ask = { list, i: 0, sel: 1, press: -1, result: {}, done };
-      beep(2200, 40); setState("Menunggu izin"); permDraw();
+    const permAsk = (list, shot, blocked) => new Promise(done => {
+      ask = { list, shot, blocked, i: 0, sel: 1, press: -1, result: {}, done };
+      beep(blocked ? 800 : 2200, 40); setState(blocked ? "Aplikasi diblokir" : "Menunggu izin"); permDraw();
     });
     // Pasang penjaga izin di sisi Lua (cermin permGate di app_lua.cpp). Nilai hanya "granted" / "denied" / "undeclared".
     const permGuardLua = res => `do
@@ -5028,15 +5054,20 @@ end`;
       say("✗ Error runtime: " + cleanMsg(e), true); setState("Error — program dihentikan", true);
       stop(true);
     }
-    async function run() {
+    async function run(answers) {
       const code = editor.getRaw(), c = checkLua(code);
-      if (!c.ok) { say("✗ Verifikasi gagal, tidak dijalankan: " + c.msg, true); return; }
+      if (!c.ok) {
+        say("✗ Verifikasi gagal, tidak dijalankan: " + c.msg, true);
+        const m = /akses (\w+) tanpa deklarasi izin/.exec(c.msg);
+        if (m) { stop(true); setActive(true); resetInput(); permAsk([{ id: m[1], why: "" }], null, "Undeclared: " + m[1]).then(() => { if (!running && !ask) { setActive(false); idle(); } }); }
+        return;
+      }
       try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
       stop(true); setActive(true); resetInput(); const my = runId; logEl.textContent = ""; setState("");
-      // Izin diminta ulang SETIAP kali dijalankan, urut sesuai penulisan di kode, sebelum aplikasi dimulai
-      const wanted = LuaCheck.permissions(code);
-      let granted = {};
-      if (wanted.length) { granted = await permAsk(wanted); if (!granted || my !== runId) return; setState(""); }
+      // Izin diminta ulang SETIAP kali dijalankan. Aplikasi dibuka dulu, dijeda di frame pertama, pop-up di atasnya.
+      const wanted = LuaCheck.permissions(code), hold = wanted.length > 0 && !answers;
+      const granted = answers || {};
+      if (hold) wanted.forEach(p => { granted[p.id] = "denied"; });
       loader.start();
       try {
         const f = await loadLua(p => { if (my === runId) loader.set(p); });
@@ -5074,6 +5105,14 @@ end`;
         const cbs = ["on_touch", "on_sw", "on_swipe", "on_encoder", "on_text", "on_pointer", "on_resize", "on_back"].filter(n => typeof eng.global.get(n) === "function");
         loader.set(98); await loader.done();
         if (my !== runId) return;
+        if (hold) {
+          appBegin(); try { call("draw"); } catch (e) {}
+          const shot = { w: LW, px: rgbBuf.slice() };
+          stop(true); setActive(true); const paused = runId;
+          const res = await permAsk(wanted, shot);
+          if (res && paused === runId) return run(res);
+          return;
+        }
         say(`▶ ${$("name").value.trim() || "Program"} berjalan. ${navN ? `Navigasi laman: ${navN} laman terdaftar, akar "${nRoot}".` : "Callback: draw"}${cbs.length ? (navN ? " Callback global: " : ", ") + cbs.join(", ") : ""}.`);
         setState("Berjalan"); lastF = 0; fT0 = performance.now(); raf = requestAnimationFrame(frame);
       } catch (e) { if (my === runId) fail(e); }
@@ -5146,7 +5185,7 @@ end`;
     window.addEventListener("resize", () => { if (isOpen) { fitSim(); sizeStrip(); } });
     window.addEventListener("orientationchange", () => setTimeout(() => { if (isOpen) { fitSim(); sizeStrip(); } }, 200));
     $("simTheme").addEventListener("change", () => { setTheme(+$("simTheme").value); if (!running && !ask) idle(); });
-    $("simRun").addEventListener("click", run);
+    $("simRun").addEventListener("click", () => run());
     $("simStop").addEventListener("click", () => { if (!active) return; stop(); say("■ Dihentikan."); });
     setActive(false);
     $("simReset").addEventListener("click", () => { editor.session.setValue(DEFAULT_CODE); });
