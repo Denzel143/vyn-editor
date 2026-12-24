@@ -60,30 +60,75 @@ Aturan:
 
 Cara membuat paling mudah: buka bagian **Gambar ikon berwarna dengan kuas piksel** di creator. Pilih warna dari palet, gambar di kanvas 16×16 (tersedia ember, cermin, urungkan, dan impor dari gambar yang dikuantisasi ke 15 warna). Baris `--@icon` ditambahkan otomatis saat membuat paket ZIP atau mengunggah ke RTDB dan disembunyikan dari editor kode; saat ZIP atau record dimuat kembali, baris itu dibaca lagi ke kuas. Bila menulis manual di `main.lua`, hasil encoding RGB565 adalah `((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)`, ditulis 4 digit hex.
 
-## Izin aplikasi
+## Izin aplikasi (wajib untuk akses data)
 
-Aplikasi harus menjelaskan izin sensitif yang dipakai. Setiap izin terdiri dari dua komentar metadata berpasangan:
+Mulai firmware 24.0.0, aplikasi yang memakai mikrofon, speech-to-text, atau internet **wajib** mendeklarasikan izin beserta alasan singkatnya. Deklarasi ditulis sebagai komentar di kepala program (boleh sesudah `--@icon`), sebelum baris kode pertama:
 
 ```lua
---@permission mic
---@description mic "Mengukur suara sekitar untuk mendeteksi tepukan."
-
---@permission stt
---@description stt "Mengubah cuplikan audio menjadi teks."
-
---@permission internet
---@description internet "Mengambil data cuaca dari layanan daring."
+--@permission mic "Merekam suara untuk pesan"
+--@permission speech "Mengubah rekaman menjadi teks"
+--@permission internet "Mengirim pesan ke server"
 ```
 
-Izin yang didukung:
+| Izin | Wajib bila kode memakai |
+| --- | --- |
+| `mic` | `mic.level`, `mic.start`, `mic.read`, `vyn.request("audio.level")` |
+| `speech` | `speech.transcribe` |
+| `internet` | `net.request`, `net.get`, `net.post`, `net.put`, `net.patch`, `net.delete`, `net.head` |
 
-| Izin | API yang dilindungi |
-|---|---|
-| `mic` | `mic.level/start/stop/read/state` dan `vyn.request("audio.level")` |
-| `stt` | `speech.transcribe(...)` |
-| `internet` | Permintaan dan status koneksi melalui `net.*` |
+Fungsi bantu (`mic.pack`, `mic.unpack`, `mic.state`, `speech.ascii`, `net.urlencode`, `net.base64`, `net.online`, dan sejenisnya) tidak butuh izin. Keyboard virtual bawaan (termasuk tombol mik-nya) milik sistem, jadi juga tidak butuh izin.
 
-Tulis deklarasi dalam urutan izin yang ingin ditanyakan. Editor menolak akses API yang tidak dideklarasikan, deskripsi tanpa deklarasi, serta deklarasi tanpa alasan; izin yang dideklarasikan tetapi tidak dipakai hanya menghasilkan peringatan. Alasan harus singkat (maksimum 100 karakter). Simulator menanyakan ulang setiap izin, sesuai urutan deklarasi, sebelum memulai program. Pada perangkat, keputusan disimpan per aplikasi: izin baru ditanyakan sekali, sedangkan izinnya dapat diubah lagi melalui **Settings → Apps → aplikasi → App permissions**. Bila aplikasi lama mengakses API sensitif tanpa deklarasi, firmware memblokirnya sebelum berjalan; aplikasi lama yang tidak memakai API tersebut tetap dapat dibuka.
+Aturan penulisan:
+
+- Satu baris per izin: `--@permission <mic|speech|internet> "alasan"`.
+- Alasan wajib ada, maksimum 80 karakter, tanpa tanda kutip ganda di dalamnya. Gunakan ASCII; karakter lain tampil sebagai `?` di layar jam.
+- Urutan baris = urutan izin ditanyakan kepada pengguna.
+
+Pemeriksaan di editor:
+
+| Kondisi | Hasil |
+| --- | --- |
+| Data diakses tanpa deklarasi | error |
+| Deklarasi tanpa alasan | error |
+| Alasan tanpa nama izin, nama tidak dikenal, ganda, atau ditulis sesudah kode | error sintaks |
+| Dideklarasikan dengan alasan tetapi tidak pernah dipakai | peringatan |
+
+### Perilaku saat dijalankan
+
+- **Simulator** menanyakan setiap izin yang dideklarasikan setiap kali program dijalankan, sebelum program dimulai.
+- **Perangkat** menanyakan sekali, saat aplikasi pertama dibuka, lalu menyimpan jawabannya. Pengguna bisa mengubahnya di Settings > Apps > (aplikasi) > Permissions. Mencabut izin menutup aplikasi yang sedang disuspend. Menghapus aplikasi menghapus status izinnya; memperbarui aplikasi mempertahankannya.
+- Menutup kartu konfirmasi dengan Back atau Home membatalkan pembukaan aplikasi tanpa menyimpan jawaban.
+- **Aplikasi lama** yang mengakses data tanpa deklarasi tidak dijalankan sama sekali; perangkat menampilkan laman "App blocked". Aplikasi yang tidak mengakses data berjalan seperti biasa.
+
+### Saat izin ditolak
+
+Aplikasi tetap berjalan; tangani penolakannya:
+
+| Panggilan | Hasil |
+| --- | --- |
+| `net.*` (permintaan) | `nil, envelope` dengan `error = "permission_denied"`, `stage = "app"`; callback tidak dipanggil |
+| `mic.start()`, `speech.transcribe()` | `nil, envelope` dengan `error = "permission_denied"` |
+| `mic.level()` | `nil` |
+| `mic.read()` | tanpa sampel |
+| `vyn.request("audio.level")` | `ok = false`, `error = "permission_denied"` |
+
+`app.permission("mic" | "speech" | "internet")` mengembalikan `"granted"`, `"denied"`, atau `"undeclared"`.
+
+```lua
+--@permission internet "Mengambil data cuaca"
+local status = "..."
+if app.permission("internet") == "granted" then
+  net.get("https://example.com/cuaca", function(res) status = res.ok and "OK" or "Gagal" end)
+else
+  status = "Izinkan internet di Settings > Apps"
+end
+
+function draw()
+  screen.text(10, 10, status, 0xFFFFFF, 2)
+end
+```
+
+Panggilan lewat alias (`local n = net`) tetap diperiksa. Akses yang tidak dideklarasikan tetapi lolos dari pemeriksaan kode akan dihentikan saat berjalan dan aplikasi diblokir.
 
 ## Alur program
 
