@@ -4411,7 +4411,15 @@ function __gc() collect(); collect() end
     const kbPos = p => !portrait ? p : { x: Math.max(0, Math.min(SLW - 1, Math.trunc(p.x * 4 / 3))), y: Math.max(0, Math.min(SLH - 1, Math.trunc((p.y - PCOMPAT_Y0) * 4 / 3))) };
     const resetPointer = () => { clearTimeout(P.holdT); P.id = null; P.mode = ""; ptrDownApp = false; NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false; };
     oled.addEventListener("pointerdown", e => {
-      if (ask && !rotBusy) { const b = permButtonAt(opos(e)); if (b >= 0) { ask.press = b; oled.setPointerCapture(e.pointerId); permDraw(); } return; }
+      if (ask) {
+        if (rotBusy || P.id !== null) return;
+        const q = opos(e), b = permButtonAt(q);
+        if (b >= 0) ask.press = b;
+        else if (rotZone(q)) { P.mode = "rot"; ROT.down = ROT.inside = true; }
+        else if (navZone(q)) { P.mode = "nav"; NAV.drag = true; NAV.dx = NAV.dy = 0; }
+        else return;
+        P.id = e.pointerId; P.sx = q.x; P.sy = q.y; oled.setPointerCapture(e.pointerId); permDraw(); return;
+      }
       if (!running || P.id !== null || rotBusy) return;
       const p = opos(e); P.id = e.pointerId; oled.setPointerCapture(e.pointerId); touchAct();
       P.sx = p.x; P.sy = p.y; P.anchor = p.y; P.t = performance.now(); P.moved = P.swiped = P.hold = false;
@@ -4427,8 +4435,8 @@ function __gc() collect(); collect() end
     oled.addEventListener("pointermove", e => {
       if (e.pointerId !== P.id) return;
       const p = opos(e); touchAct();
-      if (P.mode === "rot") { ROT.inside = rotZone(p); return; }
-      if (P.mode === "nav") { NAV.dx = p.x - P.sx; NAV.dy = p.y - P.sy; return; }
+      if (P.mode === "rot") { ROT.inside = rotZone(p); permDraw(); return; }
+      if (P.mode === "nav") { NAV.dx = p.x - P.sx; NAV.dy = p.y - P.sy; permDraw(); return; }
       if (P.mode === "kb") { const k = kbPos(p); if (Math.abs(k.x - P.lx) >= 2 || Math.abs(k.y - P.ly) >= 2) { P.lx = k.x; P.ly = k.y; kbTouch(1, k.x, k.y); } return; }
       if (P.mode === "ptr") { const y = Math.min(AH - 1, Math.max(0, p.y - TOP)); if (p.x !== ptrX || y !== ptrY) { ptrX = p.x; ptrY = y; guard(() => call("on_pointer", "move", ptrX, ptrY)); } return; }
       if (P.mode !== "legacy") return;
@@ -4441,13 +4449,14 @@ function __gc() collect(); collect() end
       }
     });
     const endPtr = e => {
-      if (ask) { const b = ask.press; if (b < 0) return; ask.press = -1; if (e.type === "pointerup" && permButtonAt(opos(e)) === b) permAnswer(b === 0); else permDraw(); return; }
+      if (ask && P.mode !== "nav" && P.mode !== "rot") { P.id = null; const b = ask.press; if (b < 0) return; ask.press = -1; if (e.type === "pointerup" && permButtonAt(opos(e)) === b) permAnswer(b === 0); else permDraw(); return; }
       if (e.pointerId !== P.id) return;
       const mode = P.mode, dur = performance.now() - P.t; clearTimeout(P.holdT); P.id = null; P.mode = "";
-      if (mode === "rot") { const inside = ROT.inside; ROT.down = ROT.inside = false; if (inside && running && !rotBusy) rotate(); }   // lepas di tombol rotate = putar orientasi
+      if (mode === "rot") { const inside = ROT.inside; ROT.down = ROT.inside = false; if (inside && (running || ask) && !rotBusy) rotate(); else permDraw(); }   // lepas di tombol rotate = putar orientasi
       else if (mode === "nav") {   // lepas kotak: atas = Home, kiri = Back, kanan = Recents (di perangkat: Back = Close, Home/Recents = Suspend; di simulator semuanya menghentikan program)
         const q = opos(e), act = navPick(q.x - P.sx, q.y - P.sy); NAV.drag = false; NAV.dx = NAV.dy = 0;
         if (act === 2 && running) navBack();   // Back: laman sebelumnya / on_back / ignore / keluar, sesuai nav.page (aplikasi lama: on_back() global, selain itu CLOSE)
+        else if (ask) { if (act) { say("Navigasi: permintaan izin dibatalkan, program tidak dijalankan."); stop(); } else permDraw(); }
         else if (act && running) { say(act === 1 ? "Navigasi: Home (di perangkat = Suspend ke Home): program dihentikan." : "Navigasi: Recents (di perangkat = Suspend lalu buka Recents): program dihentikan."); stop(); }
       }
       else if (mode === "bar") { }
@@ -4933,32 +4942,33 @@ function __gc() collect(); collect() end
       const bg = c565(0x101116), surf = c565(0x1E1F26), surf2 = c565(0x30313A), sub = c565(0xB4B3BE), acc = c565(0xD0BCFF), white = c565(0xFFFFFF);
       gBuf = rgbBuf; gW = LW; gOy = 0; gLim = LH;
       gfill(0, 0, LW, LH, c565(0x060608));
-      grrect(x, y, w, 212, 20, true, surf); grrect(x, y, w, 212, 20, false, surf2);
+      grrect(x, y, w, 188, 20, true, surf); grrect(x, y, w, 188, 20, false, surf2);
       const px = permIcon();
-      for (let i = 0; i < 256; i++) if (px[i] >>> 24) gfill(mid - 16 + (i & 15) * 2, y + 12 + (i >> 4) * 2, 2, 2, (px[i] | 0xFF000000) >>> 0);
+      for (let i = 0; i < 256; i++) if (px[i] >>> 24) gfill(mid - 16 + (i & 15) * 2, y + 8 + (i >> 4) * 2, 2, 2, (px[i] | 0xFF000000) >>> 0);
       const center = (ty, str, col, sz) => gtext(mid - str.length * 3 * sz, ty, str, col, sz);
-      center(y + 50, ($("name").value.trim() || "Program").slice(0, Math.floor((w - 24) / 6)), sub, 1);
-      center(y + 66, it.id === "mic" ? "Use microphone?" : it.id === "speech" ? "Speech to text?" : "Use the internet?", white, 2);
+      center(y + 44, ($("name").value.trim() || "Program").slice(0, Math.floor((w - 24) / 6)), sub, 1);
+      center(y + 57, it.id === "mic" ? "Use microphone?" : it.id === "speech" ? "Speech to text?" : "Use the internet?", white, 2);
       if (ask.list.length > 1) { const c = `${ask.i + 1} of ${ask.list.length}`; gtext(x + w - 14 - c.length * 6, y + 14, c, sub, 1); }
       let rest = it.why; const maxc = Math.floor((w - 24) / 6);
       for (let n = 0; rest && n < 3; n++) {
         let len = rest.length;
         if (len > maxc) { len = maxc; while (len > 0 && rest[len] !== " ") len--; if (!len) len = maxc; }
-        center(y + 90 + n * 12, rest.slice(0, len), white, 1);
+        center(y + 78 + n * 12, rest.slice(0, len), white, 1);
         rest = rest.slice(len).replace(/^ +/, "");
       }
-      [["Allow", 130], ["Don't allow", 170]].forEach(([label, dy], b) => {
+      [["Allow", 114], ["Don't allow", 150]].forEach(([label, dy], b) => {
         const press = ask.press === b;
-        grrect(x + 12, y + dy, w - 24, 34, 17, true, press ? sub : b === 0 ? acc : surf2);
-        if (ask.sel === b) grrect(x + 10, y + dy - 2, w - 20, 38, 19, false, white);
-        center(y + dy + 9, label, b === 0 || press ? bg : white, 2);
+        grrect(x + 12, y + dy, w - 24, 32, 16, true, press ? sub : b === 0 ? acc : surf2);
+        if (ask.sel === b) grrect(x + 10, y + dy - 2, w - 20, 36, 18, false, white);
+        center(y + dy + 8, label, b === 0 || press ? bg : white, 2);
       });
+      gOy = NAVT; gLim = NAVH; navDraw();   // bar navigasi tetap tampil: Back / Home / Recents = batal
       blit();
     };
     const permButtonAt = p => {
       const { x, y, w } = permGeo();
       if (p.x < x + 12 || p.x >= x + w - 12) return -1;
-      return p.y >= y + 130 && p.y < y + 164 ? 0 : p.y >= y + 170 && p.y < y + 204 ? 1 : -1;
+      return p.y >= y + 114 && p.y < y + 146 ? 0 : p.y >= y + 150 && p.y < y + 182 ? 1 : -1;
     };
     const permAnswer = allow => {
       if (!ask) return;
