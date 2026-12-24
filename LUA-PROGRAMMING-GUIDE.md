@@ -60,6 +60,31 @@ Aturan:
 
 Cara membuat paling mudah: buka bagian **Gambar ikon berwarna dengan kuas piksel** di creator. Pilih warna dari palet, gambar di kanvas 16×16 (tersedia ember, cermin, urungkan, dan impor dari gambar yang dikuantisasi ke 15 warna). Baris `--@icon` ditambahkan otomatis saat membuat paket ZIP atau mengunggah ke RTDB dan disembunyikan dari editor kode; saat ZIP atau record dimuat kembali, baris itu dibaca lagi ke kuas. Bila menulis manual di `main.lua`, hasil encoding RGB565 adalah `((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)`, ditulis 4 digit hex.
 
+## Izin aplikasi
+
+Aplikasi harus menjelaskan izin sensitif yang dipakai. Setiap izin terdiri dari dua komentar metadata berpasangan:
+
+```lua
+--@permission mic
+--@description mic "Mengukur suara sekitar untuk mendeteksi tepukan."
+
+--@permission stt
+--@description stt "Mengubah cuplikan audio menjadi teks."
+
+--@permission internet
+--@description internet "Mengambil data cuaca dari layanan daring."
+```
+
+Izin yang didukung:
+
+| Izin | API yang dilindungi |
+|---|---|
+| `mic` | `mic.level/start/stop/read/state` dan `vyn.request("audio.level")` |
+| `stt` | `speech.transcribe(...)` |
+| `internet` | Permintaan dan status koneksi melalui `net.*` |
+
+Tulis deklarasi dalam urutan izin yang ingin ditanyakan. Editor menolak akses API yang tidak dideklarasikan, deskripsi tanpa deklarasi, serta deklarasi tanpa alasan; izin yang dideklarasikan tetapi tidak dipakai hanya menghasilkan peringatan. Alasan harus singkat (maksimum 100 karakter). Simulator menanyakan ulang setiap izin, sesuai urutan deklarasi, sebelum memulai program. Pada perangkat, keputusan disimpan per aplikasi: izin baru ditanyakan sekali, sedangkan izinnya dapat diubah lagi melalui **Settings → Apps → aplikasi → App permissions**. Bila aplikasi lama mengakses API sensitif tanpa deklarasi, firmware memblokirnya sebelum berjalan; aplikasi lama yang tidak memakai API tersebut tetap dapat dibuka.
+
 ## Alur program
 
 Firmware menjalankan chunk Lua satu kali ketika aplikasi dibuka. Deklarasikan state di tingkat teratas, implementasikan `draw()` untuk menggambar layar, dan tambahkan callback input bila diperlukan. Firmware memanggil `draw()` pada setiap frame aplikasi; callback input dipanggil saat state input berubah atau menerima langkah, dan hasil `net` serta event `speech` dikirim ke callback masing-masing sebelum `draw()` frame berikutnya. Program harus mendefinisikan `draw()` global **atau** mendaftarkan laman lewat `nav.page` (setiap laman punya `draw()` sendiri; lihat [Navigasi dan laman](#navigasi-dan-laman-nav)). Tanpa keduanya, aplikasi gagal dimulai dengan error `script must define draw() or register pages with nav.page()`.
