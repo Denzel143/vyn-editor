@@ -1217,16 +1217,6 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     </div>
   </form>
 </dialog>
-<dialog id="simPermissionConfirm">
-  <form method="dialog">
-    <h2 id="simPermissionTitle">App permission</h2>
-    <p id="simPermissionMessage"></p>
-    <div class="grid">
-      <button type="submit" value="deny">Don't allow</button>
-      <button type="submit" value="allow">Allow</button>
-    </div>
-  </form>
-</dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/ace/1.32.7/ace.js"></script>
@@ -1446,8 +1436,6 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   // ===== Verifikator =====
   const DEFAULT_CODE = 'function draw()\n  screen.gradient(0, 0, "100%", "100%", screen.rgb(20, 30, 80), screen.rgb(90, 20, 110))\n  screen.align("center")\n  screen.text("50%", "6%", "APLIKASI SAYA", screen.rgb(255, 220, 90), 2)\n  screen.fill_round_rect("50%", "@prev.bottom+12", "70%", "25%", 10, screen.hsv(180, 80, 95))\n  screen.align("right", "bottom")\n  screen.text("100%-8", "100%-8", "kanan-bawah", screen.rgb(255, 255, 255))\nend';
   let busy = false;
-  let simPermissionGrants = Object.create(null);
-  const SIM_SEP = String.fromCharCode(31);
 
   // ===== Verifikator Lua offline (Lua 5.4, profil VynWatch) =====
   // Tanpa library eksternal: tokenizer + parser rekursif + pemeriksaan API firmware.
@@ -1482,7 +1470,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       vyn:    { request: "s", has: "s", list: "", version: null },
       nav:    { page: "", start: "", reset: "", push: "", replace: "", pop: "", pop_to: "", back: "", exit: "", current: "", params: "", depth: "", stack: "", can_back: "", has: "", in_stack: "" },   // nav.page/start/reset/push/replace/pop_to/has/in_stack dicek khusus di checkApiCall (nama laman 1..16 karakter)
       loading: { overlay: "", custom: "" },   // loading.overlay(total [, opsi]) / loading.custom(x, y, sisi, total [, opsi]) dicek khusus di checkApiCall
-      app:    { id: null, name: null, keep_alive: "", exit: "" }
+      app:    { id: null, name: null, keep_alive: "", exit: "", permission: "s" }
     };
     // Device API v2: nama resource sama dengan skema src/vyn_api.cpp
     // Hanya resource yang bisa diminta lewat vyn.request. "net.http", "speech.transcribe" dan "mic.stream" bukan resource request: cukup vyn.has() / vyn.list(), pakai tabel net / speech / mic.
@@ -1614,14 +1602,81 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       return toks;
     }
 
+    // ---------- Izin aplikasi: --@permission <mic|speech|internet> "alasan". Aturan HARUS sama dengan app_lua.cpp ----------
+    const PERM_IDS = ["mic", "speech", "internet"];
+    function parsePerms(src) {
+      const list = [], diags = [], seen = new Set();
+      const add = (sev, line, col, msg) => diags.push({ sev, line, col, msg });
+      const lines = src.replace(/^\uFEFF/, "").split("\n");
+      let head = true, long = null;
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim(), col = lines[i].indexOf("--") + 1;
+        if (long !== null) { if (t.includes(long)) long = null; continue; }
+        if (head && t) {
+          const m = t.match(/^--\[(=*)\[/);
+          if (m) { const close = "]" + m[1] + "]"; if (!t.slice(m[0].length).includes(close)) long = close; continue; }
+          if (!t.startsWith("--")) head = false;
+        }
+        const d = t.match(/^--@permission(?![A-Za-z0-9_])\s*(.*)$/);
+        if (!d) continue;
+        const ln = i + 1, body = d[1].trim();
+        if (!head) { add("error", ln, col, "--@permission harus ditulis di komentar kepala, sebelum baris kode pertama (di sini diabaikan firmware)"); continue; }
+        const idm = body.match(/^([A-Za-z]*)(.*)$/), id = idm[1], rest = idm[2];
+        if (!id) { add("error", ln, col, body ? "sintaks: deskripsi izin tanpa deklarasi izin. Tulis: --@permission mic \"alasan\"" : "sintaks: --@permission kosong. Tulis: --@permission mic \"alasan\""); continue; }
+        if (!PERM_IDS.includes(id)) { add("error", ln, col, `sintaks: izin "${id}" tidak dikenal (pilihan: mic, speech, internet)`); continue; }
+        if (seen.has(id)) { add("error", ln, col, `izin ${id} dideklarasikan lebih dari sekali`); continue; }
+        if (!rest.trim()) { add("error", ln, col, `deklarasi izin ${id} tanpa deskripsi alasan. Tulis: --@permission ${id} "alasan"`); continue; }
+        const q = rest.match(/^\s+"([^"]*)"$/);
+        if (!q) { add("error", ln, col, `sintaks: alasan izin ${id} harus satu teks dalam tanda kutip ganda, tanpa apa pun sesudahnya`); continue; }
+        const why = q[1].trim();
+        if (!why) { add("error", ln, col, `deklarasi izin ${id} tanpa deskripsi alasan (teks kosong)`); continue; }
+        if (new TextEncoder().encode(q[1]).length > 80) { add("error", ln, col, `alasan izin ${id} terlalu panjang (maksimum 80 karakter)`); continue; }
+        if (/[^\x20-\x7E]/.test(why)) add("warning", ln, col, "alasan izin: karakter non-ASCII tampil sebagai '?' di layar jam");
+        seen.add(id); list.push({ id, why: why.replace(/[^\x20-\x7E]/g, "?"), line: ln, col });
+      }
+      return { list, diags };
+    }
+    // Izin yang dipakai kode: { id: {line, col} }
+    function scanPerms(toks) {
+      const LIB = { mic: ["mic", ["level", "start", "read"]], speech: ["speech", ["transcribe"]], net: ["internet", ["request", "get", "post", "put", "patch", "delete", "head"]] };
+      const used = {}, indirect = {}, shadow = {}, none = { t: "eof", v: "" };
+      const is = (k, v) => k.t !== "str" && k.v === v;
+      for (let i = 0; i < toks.length; i++) {
+        const w = n => toks[i + n] || none, k = w(0);
+        if (k.t !== "name" || is(w(-1), ".") || is(w(-1), ":")) continue;
+        const at = { line: k.line, col: k.col };
+        if (Object.prototype.hasOwnProperty.call(LIB, k.v)) {
+          const [id, fns] = LIB[k.v];
+          if (is(w(-1), "local") || is(w(-1), "function") || is(w(1), "=")) shadow[id] = true;
+          if (is(w(1), ".")) { if (w(2).t === "name" && fns.includes(w(2).v)) used[id] = used[id] || at; }
+          else if (is(w(1), "[") || (is(w(-1), "=") && !is(w(1), "=") && !is(w(1), "("))) indirect[id] = indirect[id] || at;
+        }
+        if (k.v === "vyn" && is(w(1), ".") && is(w(2), "request")) {
+          const a = is(w(3), "(") ? w(4) : w(3);
+          if (a.t === "str" && a.v === "audio.level") used.mic = used.mic || at;
+        }
+      }
+      for (const id of Object.keys(indirect)) if (!shadow[id] && !used[id]) used[id] = indirect[id];
+      return used;
+    }
+    function permDiags(src, toks) {
+      const p = parsePerms(src), out = p.diags.slice();
+      if (!toks) return out;
+      const used = scanPerms(toks);
+      for (const id of Object.keys(used)) if (!p.list.some(x => x.id === id))
+        out.push({ sev: "error", line: used[id].line, col: used[id].col, msg: `akses ${id} tanpa deklarasi izin. Tambahkan di kepala program: --@permission ${id} "alasan"` });
+      for (const x of p.list) if (!used[x.id])
+        out.push({ sev: "warning", line: x.line, col: x.col, msg: `izin ${x.id} dideklarasikan tetapi tidak pernah dipakai di kode` });
+      return out;
+    }
+
     // ---------- Parser + pemeriksaan ----------
     function analyze(src) {
       const diags = [];
       const add = (sev, line, col, msg) => diags.push({ sev, line, col, msg });
-      const permissionUses = new Map();
       let toks;
       try { toks = tokenize(src); }
-      catch (e) { if (e instanceof LuaSyntaxError) return { diags: [{ sev: "error", line: e.line, col: e.col, msg: e.message }] }; throw e; }
+      catch (e) { if (e instanceof LuaSyntaxError) return { diags: sortDiags([{ sev: "error", line: e.line, col: e.col, msg: e.message }, ...permDiags(src, null)]) }; throw e; }
 
       let p = 0, depth = 0;
       const funcs = [], scopes = [];
@@ -1869,18 +1924,6 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
 
       function callInfo(fn, args, t) {
         if (fn.kind === "index" && fn.base.kind === "name" && !fn.base.local && fn.base.name === "nav" && fn.key === "page") usesNavPage = true;
-        if (fn.kind === "index" && fn.base.kind === "name" && !fn.base.local) {
-          const api = fn.base.name, method = fn.key;
-          let permission = null;
-          if (api === "mic" && ["level", "start", "stop", "read", "state"].includes(method)) permission = "mic";
-          else if (api === "speech" && method === "transcribe") permission = "stt";
-          else if (api === "net" && ["request", "get", "head", "delete", "post", "put", "patch", "poll", "cancel", "pending", "online"].includes(method)) permission = "internet";
-          else if (api === "vyn" && method === "request" && args[0] && args[0].kind === "str" && args[0].value === "audio.level") permission = "mic";
-          if (permission) {
-            if (!permissionUses.has(permission)) permissionUses.set(permission, []);
-            permissionUses.get(permission).push({ line: t.line, col: t.col });
-          }
-        }
         if (fn.kind === "index" && fn.base.kind === "name" && !fn.base.local && fn.key !== null && has(API, fn.base.name) && has(API[fn.base.name], fn.key)) {
           const spec = API[fn.base.name][fn.key];
           if (typeof spec === "string") checkApiCall(`${fn.base.name}.${fn.key}`, spec, args, t);
@@ -2230,6 +2273,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       } catch (e) {
         if (!(e instanceof LuaSyntaxError)) throw e;
         add("error", e.line, e.col, e.message);
+        diags.push(...permDiags(src, null));
         return { diags: sortDiags(diags) };
       }
 
@@ -2265,54 +2309,12 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           add("warning", r.line, r.col, `variabel global '${r.name}' tidak pernah diberi nilai (selalu nil)${h ? " — " + h : ""}`);
         }
       }
-      const permissions = new Map(), descriptions = new Map();
-      const allowedPermissions = new Set(["mic", "stt", "internet"]);
-      src.split(/\r?\n/).forEach((line, i) => {
-        const m = /^\s*--@(permission|description)\b(.*)$/.exec(line);
-        if (!m) return;
-        const tail = /^\s+([A-Za-z][A-Za-z0-9_-]*)(?:\s+(.*))?\s*$/.exec(m[2]);
-        if (!tail) {
-          add("error", i + 1, 1, `sintaks deklarasi izin tidak valid; gunakan --@permission <mic|stt|internet> atau --@description <izin> "alasan singkat"`);
-          return;
-        }
-        const name = tail[1], value = (tail[2] || "").trim();
-        if (!allowedPermissions.has(name)) {
-          add("error", i + 1, 1, `izin "${name}" tidak dikenal (gunakan mic, stt, atau internet)`);
-          return;
-        }
-        const map = m[1] === "permission" ? permissions : descriptions;
-        if (map.has(name)) {
-          add("error", i + 1, 1, `deklarasi ${m[1] === "permission" ? "izin" : "deskripsi"} "${name}" duplikat`);
-          return;
-        }
-        if (m[1] === "description") {
-          const reason = value.length >= 2 && value[0] === '"' && value[value.length - 1] === '"' ? value.slice(1, -1).trim() : value;
-          if (!reason || reason.length > 100) {
-            add("error", i + 1, 1, `deskripsi izin "${name}" wajib berisi alasan singkat (1–100 karakter)`);
-            return;
-          }
-          descriptions.set(name, { line: i + 1, text: reason });
-        } else {
-          if (value) add("error", i + 1, 1, `--@permission ${name} tidak menerima teks tambahan; tulis alasannya pada --@description ${name} "..."`);
-          permissions.set(name, { line: i + 1 });
-        }
-      });
-      for (const [name, d] of descriptions) if (!permissions.has(name))
-        add("error", d.line, 1, `deskripsi izin "${name}" tidak memiliki deklarasi --@permission ${name}`);
-      for (const [name, pmt] of permissions) {
-        if (!descriptions.has(name))
-          add("error", pmt.line, 1, `izin "${name}" wajib memiliki --@description ${name} "alasan singkat"`);
-        const uses = permissionUses.get(name) || [];
-        if (!uses.length)
-          add("warning", pmt.line, 1, `izin "${name}" dideklarasikan tetapi tidak pernah digunakan`);
-      }
-      for (const [name, uses] of permissionUses) if (!permissions.has(name))
-        add("error", uses[0].line, uses[0].col, `akses ${name} membutuhkan deklarasi izin --@permission ${name}`);
-      return { diags: sortDiags(diags), permissions: [...permissions].filter(([name]) => descriptions.has(name)).map(([name, pmt]) => ({ name, line: pmt.line, description: descriptions.get(name).text })) };
+      diags.push(...permDiags(src, toks));
+      return { diags: sortDiags(diags) };
     }
 
     function sortDiags(d) { return d.slice().sort((a, b) => a.line - b.line || a.col - b.col); }
-    return { analyze };
+    return { analyze, permissions: src => parsePerms(src).list };
   })();
 
   function checkLua(code) {
@@ -2320,13 +2322,12 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     const bytes = new TextEncoder().encode(code).length;
     if (bytes > 65536) return { ok: false, msg: `Ukuran ${bytes} B melebihi batas 65536 B (64 KiB).`, diags: [] };
     let diags;
-    let permissions = [];
-    try { const result = LuaCheck.analyze(code); diags = result.diags; permissions = result.permissions || []; }
+    try { diags = LuaCheck.analyze(code).diags; }
     catch (e) { return { ok: false, msg: `Verifikator gagal memproses kode: ${e && e.message ? e.message : e}`, diags: [] }; }
     const first = diags.find(d => d.sev === "error");
-    if (first) return { ok: false, msg: `Baris ${first.line}, kolom ${first.col}: ${first.msg}`, first, diags, permissions };
+    if (first) return { ok: false, msg: `Baris ${first.line}, kolom ${first.col}: ${first.msg}`, first, diags };
     const w = diags.length;
-    return { ok: true, msg: `Verifikasi Lua lulus (${bytes} B dari 65536 B)${w ? `, ${w} peringatan` : ""}.`, diags, permissions };
+    return { ok: true, msg: `Verifikasi Lua lulus (${bytes} B dari 65536 B)${w ? `, ${w} peringatan` : ""}.`, diags };
   }
 
   function checkThumb(raw) {
@@ -2636,7 +2637,6 @@ local function request(name, params)
   if type(name) ~= "string" then error("bad argument #1 to 'request' (string expected, got " .. type(name) .. ")", 2) end
   local env, spec = { ok = false, resource = name, ts = H.millis() }, RES[name]
   if not spec then env.error = "unknown_resource"; return env end   -- firmware: resource dicek SEBELUM params
-  if name == "audio.level" and not H.perm("mic") then env.error = "permission_denied"; return env end
   -- readParams() firmware: params harus tabel (bukan error Lua, melainkan bad_param); kunci string; nilai int/float/bool/string; int32 melilit; float -> float32
   local p, why = {}, nil
   if params ~= nil then
@@ -2788,7 +2788,6 @@ local function transcribe(audio, a, b)
 
   -- vynSpeechStart (broker): validasi + buka WAV; provider hanya melihat PCM16 / u-law mentah
   local function bad(code, msg) return nil, spfail("start", "app", code, msg) end
-  if not H.perm("stt") then return bad("permission_denied", "STT permission was denied") end
   if not (language == "auto" or (#language >= 2 and #language <= 3 and not language:find("[^a-z]"))) then return bad("bad_request", [[language must be "auto" or a 2-3 letter code such as "id" or "en"]]) end
   if #data == 0 then return bad("bad_request", "audio is empty") end
   if rate == 0 then rate = 8000 end
@@ -2845,19 +2844,16 @@ mic = {
   available = function() return H.micavail() end,
   level = function() local e = request("audio.level"); return e.data and e.data.level end,
   start = function()
-    if not H.perm("mic") then return nil, micfail("permission_denied", "app", "Microphone permission was denied") end
     local r = H.micstart()
     if r ~= "" then local f = spsplit(r); return nil, micfail(f[1], f[2], f[3]) end
     return true
   end,
-  stop = function() if not H.perm("mic") then return false end return H.micstop() end,
+  stop = function() return H.micstop() end,
   state = function()
-    if not H.perm("mic") then return { active = false, rate = 8000, available = 0, total = 0, lost = 0, level = 0 } end
     local f = spsplit(H.micinfo())
     return { active = f[1] == "1", rate = tonumber(f[2]), available = tonumber(f[3]), total = tonumber(f[4]), lost = tonumber(f[5]), level = tonumber(f[6]) }
   end,
   read = function(max, fmt)
-    if not H.perm("mic") then return nil, 0, 0, 0 end
     if max == nil then max = 1024 end
     if type(max) ~= "number" or max ~= floor(max) then error("bad argument #1 to 'read' (integer expected)", 2) end
     if max < 1 or max > 4096 then error("mic.read: max must be 1..4096", 2) end
@@ -3021,7 +3017,6 @@ local function nimpl(o, cb)   -- netRequestImpl: nil, envelope galat | id
   if not bad and ctype and #hdrs < NHDRS then hdrs[#hdrs + 1] = { "Content-Type", ctype }; haveCt = true end
   if not bad and hasForm and not haveCt and #hdrs < NHDRS then hdrs[#hdrs + 1] = { "Content-Type", "application/x-www-form-urlencoded" } end
   if bad then return nil, nfail(0, "app", "bad_request", bad) end
-  if not H.perm("internet") then return nil, nfail(0, "app", "permission_denied", "Internet permission was denied") end
   local active = 0; for _ in pairs(nreqs) do active = active + 1 end
   if active >= NMAX then return nil, nfail(0, "app", "too_many_requests", "At most 4 requests at once per app; wait for one to finish") end
   nbody = nbody or ""
@@ -4293,10 +4288,11 @@ function __gc() collect(); collect() end
       for (let i = 0; i < 4; i++) if (!padDown[i] && next[i]) { padDown[i] = true; const t = vtime(); guard(() => call("on_touch", i + 1, true)); if (running) gesture(i, t); }
     };
     const haptic = () => { try { if (navigator.vibrate) navigator.vibrate(35); } catch {} };   // haptic tiap detent encoder (perangkat yang mendukung Vibration API)
-    const encoderStep = s => { touchAct(); beep(1500, 7, .03, "square"); haptic(); if (kbOpen) kbEnc(s); else guard(() => call("on_encoder", s)); };
+    const encoderStep = s => { touchAct(); beep(1500, 7, .03, "square"); haptic(); if (ask) { ask.sel ^= 1; permDraw(); } else if (kbOpen) kbEnc(s); else guard(() => call("on_encoder", s)); };
     const setSw = down => {
       if (swDown === down) return; swDown = down; touchAct(); $("knobCap").classList.toggle("down", down);
       clearTimeout(swTimer);
+      if (ask) { if (down) ask.armed = true; else if (ask.armed) { ask.armed = false; permAnswer(ask.sel === 0); } return; }
       if (kbOpen) {   // keyboard terbuka: klik = pilih, tahan = pindah baris karakter/aksi; tidak ada callback on_sw & tidak keluar program
         if (down) { kb.long = false; swTimer = setTimeout(() => { if (swDown && kbOpen) { kb.long = true; beep(1800, 20); kbToggleRow(); } }, 500); }
         else if (kb.swIgnore) kb.swIgnore = false;   // SW sudah ditekan sebelum keyboard terbuka: lepasnya tidak dihitung klik
@@ -4415,6 +4411,7 @@ function __gc() collect(); collect() end
     const kbPos = p => !portrait ? p : { x: Math.max(0, Math.min(SLW - 1, Math.trunc(p.x * 4 / 3))), y: Math.max(0, Math.min(SLH - 1, Math.trunc((p.y - PCOMPAT_Y0) * 4 / 3))) };
     const resetPointer = () => { clearTimeout(P.holdT); P.id = null; P.mode = ""; ptrDownApp = false; NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false; };
     oled.addEventListener("pointerdown", e => {
+      if (ask && !rotBusy) { const b = permButtonAt(opos(e)); if (b >= 0) { ask.press = b; oled.setPointerCapture(e.pointerId); permDraw(); } return; }
       if (!running || P.id !== null || rotBusy) return;
       const p = opos(e); P.id = e.pointerId; oled.setPointerCapture(e.pointerId); touchAct();
       P.sx = p.x; P.sy = p.y; P.anchor = p.y; P.t = performance.now(); P.moved = P.swiped = P.hold = false;
@@ -4444,6 +4441,7 @@ function __gc() collect(); collect() end
       }
     });
     const endPtr = e => {
+      if (ask) { const b = ask.press; if (b < 0) return; ask.press = -1; if (e.type === "pointerup" && permButtonAt(opos(e)) === b) permAnswer(b === 0); else permDraw(); return; }
       if (e.pointerId !== P.id) return;
       const mode = P.mode, dur = performance.now() - P.t; clearTimeout(P.holdT); P.id = null; P.mode = "";
       if (mode === "rot") { const inside = ROT.inside; ROT.down = ROT.inside = false; if (inside && running && !rotBusy) rotate(); }   // lepas di tombol rotate = putar orientasi
@@ -4758,7 +4756,6 @@ function __gc() collect(); collect() end
           : `🔒 Aplikasi meminta orientasi ${m === "portrait" ? "potret" : "landscape"}: layar diputar sementara, tombol rotate disembunyikan. Pilihan pengguna (${savedPortrait ? "potret" : "landscape"}) tidak berubah dan dipulihkan saat program berhenti.`);
       },
       olockget: () => lockOri,
-      perm: name => simPermissionGrants[name] === true,
       // screen.split(main_id, side_id, size [, size_portrait [, gap]]) -> is_portrait (screenSplit di app_lua.cpp):
       // landscape: panel samping di KANAN selebar size; potret: panel samping pindah ke BAWAH setinggi size_portrait (default = size). Tanpa menggambar.
       gsplit: (mainId, sideId, size, sizeP, gap) => {
@@ -4819,19 +4816,19 @@ function __gc() collect(); collect() end
       },
       // ---- speech.transcribe (HAL simulator): lihat SPX. Audio datang dari aplikasi; teks dari Web Speech API pada aliran mic.start. ----
       spavail: () => !!(window.SpeechRecognition || window.webkitSpeechRecognition),
-      spstart: (lang, fmt, rate, norm, hex) => simPermissionGrants.stt ? SPX.start(String(lang), String(fmt), +rate, !!norm, String(hex)) : ["permission_denied", "app", "STT permission was denied"].join(SIM_SEP),
+      spstart: (lang, fmt, rate, norm, hex) => SPX.start(String(lang), String(fmt), +rate, !!norm, String(hex)),
       spcancel: () => SPX.cancel(),
       spinfo: () => SPX.info(),
       spnext: () => SPX.next(),
       // ---- mic.stream (HAL simulator): lihat MICX. Validasi argumen & normalisasi ada di broker Lua (prelude). ----
       micavail: () => true,
-      micstart: () => simPermissionGrants.mic ? MICX.start() : ["permission_denied", "app", "Microphone permission was denied"].join(SIM_SEP),
-      micstop: () => simPermissionGrants.mic ? MICX.stop() : false,
-      micinfo: () => simPermissionGrants.mic ? MICX.info() : ["0", "8000", "0", "0", "0", "0"].join(SIM_SEP),
-      micread: (mx, ulaw) => simPermissionGrants.mic ? MICX.read(+mx, !!ulaw) : ["0", "0", "0", ""].join(SIM_SEP),
+      micstart: () => MICX.start(),
+      micstop: () => MICX.stop(),
+      micinfo: () => MICX.info(),
+      micread: (mx, ulaw) => MICX.read(+mx, !!ulaw),
       // ---- net.http (HAL simulator): lihat NETX. Validasi & normalisasi ada di broker Lua (prelude). ----
-      nonline: () => simPermissionGrants.internet && NETX.online(),
-      nstart: (m, u, h, b, t, mr, rd) => simPermissionGrants.internet ? NETX.start(String(m), String(u), String(h), String(b), +t, +mr, !!rd) : ["permission_denied", "app", "Internet permission was denied"].join(SIM_SEP),
+      nonline: () => NETX.online(),
+      nstart: (m, u, h, b, t, mr, rd) => NETX.start(String(m), String(u), String(h), String(b), +t, +mr, !!rd),
       npoll: h => NETX.poll(h),
       nf: (h, k) => NETX.field(h, k),
       nrel: h => NETX.release(h),
@@ -4917,6 +4914,86 @@ function __gc() collect(); collect() end
       return m; };
     // Tombol Run/Henti satu slot: yang tampil mengikuti state (berjalan -> Henti, berhenti -> Run)
     let active = false;
+    // ---------- Kartu konfirmasi izin (cermin pmDraw / pmTouch di INO: geometri, warna, dan teks sama) ----------
+    let ask = null;   // { list, i, sel, press, done }
+    const permGeo = () => { const P = portrait, w = P ? 216 : 272; return { w, x: (LW - w) / 2, y: P ? 54 : 22 }; };
+    const permIcon = () => {
+      const cv = document.createElement("canvas"); cv.width = cv.height = 16;
+      const c = cv.getContext("2d");
+      if (!(window.mgIconPaint && window.mgIconPaint(c))) {
+        const t = $("thumbnail").value.replace(/\s+/g, "");
+        c.fillStyle = "#fff";
+        if (/^[0-9a-f]{64}$/i.test(t)) for (let i = 0; i < 256; i++) if (parseInt(t[i >> 2], 16) & (8 >> (i & 3))) c.fillRect(i & 15, i >> 4, 1, 1);
+      }
+      return new Uint32Array(c.getImageData(0, 0, 16, 16).data.buffer);
+    };
+    const permDraw = () => {
+      if (!ask) return;
+      const g = permGeo(), { x, y, w } = g, mid = x + (w >> 1), it = ask.list[ask.i];
+      const bg = c565(0x101116), surf = c565(0x1E1F26), surf2 = c565(0x30313A), sub = c565(0xB4B3BE), acc = c565(0xD0BCFF), white = c565(0xFFFFFF);
+      gBuf = rgbBuf; gW = LW; gOy = 0; gLim = LH;
+      gfill(0, 0, LW, LH, c565(0x060608));
+      grrect(x, y, w, 212, 20, true, surf); grrect(x, y, w, 212, 20, false, surf2);
+      const px = permIcon();
+      for (let i = 0; i < 256; i++) if (px[i] >>> 24) gfill(mid - 16 + (i & 15) * 2, y + 12 + (i >> 4) * 2, 2, 2, (px[i] | 0xFF000000) >>> 0);
+      const center = (ty, str, col, sz) => gtext(mid - str.length * 3 * sz, ty, str, col, sz);
+      center(y + 50, ($("name").value.trim() || "Program").slice(0, Math.floor((w - 24) / 6)), sub, 1);
+      center(y + 66, it.id === "mic" ? "Use microphone?" : it.id === "speech" ? "Speech to text?" : "Use the internet?", white, 2);
+      if (ask.list.length > 1) { const c = `${ask.i + 1} of ${ask.list.length}`; gtext(x + w - 14 - c.length * 6, y + 14, c, sub, 1); }
+      let rest = it.why; const maxc = Math.floor((w - 24) / 6);
+      for (let n = 0; rest && n < 3; n++) {
+        let len = rest.length;
+        if (len > maxc) { len = maxc; while (len > 0 && rest[len] !== " ") len--; if (!len) len = maxc; }
+        center(y + 90 + n * 12, rest.slice(0, len), white, 1);
+        rest = rest.slice(len).replace(/^ +/, "");
+      }
+      [["Allow", 130], ["Don't allow", 170]].forEach(([label, dy], b) => {
+        const press = ask.press === b;
+        grrect(x + 12, y + dy, w - 24, 34, 17, true, press ? sub : b === 0 ? acc : surf2);
+        if (ask.sel === b) grrect(x + 10, y + dy - 2, w - 20, 38, 19, false, white);
+        center(y + dy + 9, label, b === 0 || press ? bg : white, 2);
+      });
+      blit();
+    };
+    const permButtonAt = p => {
+      const { x, y, w } = permGeo();
+      if (p.x < x + 12 || p.x >= x + w - 12) return -1;
+      return p.y >= y + 130 && p.y < y + 164 ? 0 : p.y >= y + 170 && p.y < y + 204 ? 1 : -1;
+    };
+    const permAnswer = allow => {
+      if (!ask) return;
+      const it = ask.list[ask.i];
+      ask.result[it.id] = allow ? "granted" : "denied";
+      beep(allow ? 2200 : 1400, 40);
+      say(`Izin ${it.id}: ${allow ? "diizinkan" : "ditolak"}.`);
+      if (++ask.i < ask.list.length) { ask.sel = 1; ask.press = -1; permDraw(); return; }
+      const a = ask; ask = null; a.done(a.result);
+    };
+    const permCancel = () => { if (!ask) return; const a = ask; ask = null; a.done(null); idle(); };
+    const permAsk = list => new Promise(done => {
+      ask = { list, i: 0, sel: 1, press: -1, result: {}, done };
+      beep(2200, 40); setState("Menunggu izin"); permDraw();
+    });
+    // Pasang penjaga izin di sisi Lua (cermin permGate di app_lua.cpp). Nilai hanya "granted" / "denied" / "undeclared".
+    const permGuardLua = res => `do
+  local state = { mic = "${res.mic || "undeclared"}", speech = "${res.speech || "undeclared"}", internet = "${res.internet || "undeclared"}" }
+  local err, ms, choose = error, input.millis, select
+  local function ok(id) if state[id] == "undeclared" then err("permission '" .. id .. "' is not declared", 3) end return state[id] == "granted" end
+  local function denied(resource) return { event = "start", ok = false, resource = resource, ts = ms(), error = "permission_denied", stage = "app", detail = "Access was denied" } end
+  local function wrap(tbl, name, id, fail) local real = tbl[name]; if real then tbl[name] = function(...) if ok(id) then return real(...) end return fail(...) end end end
+  wrap(mic, "level", "mic", function() return nil end)
+  wrap(mic, "start", "mic", function() return nil, denied("mic.stream") end)
+  wrap(mic, "read", "mic", function() return "" end)
+  wrap(speech, "transcribe", "speech", function() return nil, denied("speech.transcribe") end)
+  for _, n in ipairs({ "request", "get", "post", "put", "patch", "delete", "head" }) do wrap(net, n, "internet", function() return nil, denied("net.http") end) end
+  local request = vyn.request
+  vyn.request = function(name, ...)
+    if name == "audio.level" and not ok("mic") then return { ok = false, resource = name, ts = ms(), error = "permission_denied" } end
+    return request(name, ...)
+  end
+  app.permission = function(n) if not state[n] then err("bad argument #1 to 'permission' (invalid option)", 2) end return state[n] end
+end`;
+
     const setActive = on => { active = !!on; $("simRun").hidden = active; $("simStop").hidden = !active; };
     // Setelah program berhenti, frame terakhir tetap di layar: lukis ulang bar navigasi supaya kotak navigasi kembali ke posisi semula (bukan tertinggal di titik lepas jari)
     const cleanBuf = new Uint32Array(rgbBuf.length);
@@ -4928,6 +5005,7 @@ function __gc() collect(); collect() end
     };
     function stop(quiet) {
       const wasShown = running && !kbOpen;
+      permCancel();
       setActive(false);
       NAV.drag = false; NAV.dx = NAV.dy = 0; ROT.down = ROT.inside = false;
       SPX.cancel(); MICX.cancel(); NETX.cancelAll(); runId++; loader.abort(); running = false; disp = null; hasPtrCb = false; ptrDownApp = false; ptrReq = -1e9; navExitReq = false; navTitleFn = backFn = navInfoFn = null; gcFn = null; kbOpen = false; kb = null; kbPend = null; clearTimeout(swTimer); cancelAnimationFrame(raf);
@@ -4940,29 +5018,16 @@ function __gc() collect(); collect() end
       say("✗ Error runtime: " + cleanMsg(e), true); setState("Error — program dihentikan", true);
       stop(true);
     }
-    function askPermission(permission, index, total) {
-      const labels = { mic: "Microphone", stt: "Speech-to-text", internet: "Internet" };
-      return new Promise(resolve => {
-        const dialog = $("simPermissionConfirm");
-        $("simPermissionTitle").textContent = `App permission · ${index + 1} of ${total}`;
-        $("simPermissionMessage").textContent = `${labels[permission.name]}: ${permission.description}`;
-        dialog.returnValue = "";
-        dialog.addEventListener("close", () => resolve(dialog.returnValue || "cancel"), { once: true });
-        dialog.showModal();
-      });
-    }
     async function run() {
       const code = editor.getRaw(), c = checkLua(code);
       if (!c.ok) { say("✗ Verifikasi gagal, tidak dijalankan: " + c.msg, true); return; }
-      const grants = Object.create(null);
-      for (let i = 0; i < c.permissions.length; i++) {
-        const choice = await askPermission(c.permissions[i], i, c.permissions.length);
-        if (choice === "cancel") { say("Run dibatalkan sebelum aplikasi dimulai."); return; }
-        grants[c.permissions[i].name] = choice === "allow";
-      }
-      simPermissionGrants = grants;
       try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
-      stop(true); setActive(true); resetInput(); const my = runId; logEl.textContent = ""; setState(""); loader.start();
+      stop(true); setActive(true); resetInput(); const my = runId; logEl.textContent = ""; setState("");
+      // Izin diminta ulang SETIAP kali dijalankan, urut sesuai penulisan di kode, sebelum aplikasi dimulai
+      const wanted = LuaCheck.permissions(code);
+      let granted = {};
+      if (wanted.length) { granted = await permAsk(wanted); if (!granted || my !== runId) return; setState(""); }
+      loader.start();
       try {
         const f = await loadLua(p => { if (my === runId) loader.set(p); });
         if (my !== runId) return;
@@ -4973,6 +5038,7 @@ function __gc() collect(); collect() end
         for (const [k, v] of Object.entries(host())) eng.global.set("__h_" + k, v);
         await eng.doString(LUA_BOOT);
         await eng.doString(LUA_PRELUDE);
+        await eng.doString(permGuardLua(granted));
         const gc = eng.global.get("__gc"); gc(); eng.global.set("__gc", undefined); gcFn = gc; callN = 0; gcMark = Infinity;
         // Batas memori simulator = kelonggaran aplikasi di firmware, DIKALIKAN faktor kompensasi.
         // Firmware (LUA_32BITS): nilai Lua 8 B; sisa kelonggaran aplikasi = 48 KiB - (5 pustaka + tabel API) ≈ 48 KiB - 10,9 KB ≈ 37,3 KiB.
@@ -5069,7 +5135,7 @@ function __gc() collect(); collect() end
     document.addEventListener("keydown", e => { if (isOpen && e.key === "Escape") { e.preventDefault(); closeSim(); } });
     window.addEventListener("resize", () => { if (isOpen) { fitSim(); sizeStrip(); } });
     window.addEventListener("orientationchange", () => setTimeout(() => { if (isOpen) { fitSim(); sizeStrip(); } }, 200));
-    $("simTheme").addEventListener("change", () => { setTheme(+$("simTheme").value); if (!running) idle(); });
+    $("simTheme").addEventListener("change", () => { setTheme(+$("simTheme").value); if (!running && !ask) idle(); });
     $("simRun").addEventListener("click", run);
     $("simStop").addEventListener("click", () => { if (!active) return; stop(); say("■ Dihentikan."); });
     setActive(false);
@@ -5094,7 +5160,7 @@ function __gc() collect(); collect() end
       const finish = () => {
         if (done) return; done = true;
         setOri(to, reason === "user");
-        if (!running) idle();
+        if (ask) permDraw(); else if (!running) idle();
         if (oled.animate && !reduce) oled.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
         const nm = to ? "potret (area aplikasi 240×272)" : "landscape (area aplikasi 320×192)";
         say(reason === "user" ? `⟳ Layar diputar: ${nm}.` : reason === "app" ? `⟳ Layar diputar sementara atas permintaan aplikasi: ${nm}.` : `↩ Orientasi dipulihkan ke pilihan pengguna: ${nm}.`);
