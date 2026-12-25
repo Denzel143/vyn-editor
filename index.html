@@ -1044,7 +1044,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           <input type="file" id="tpImg" accept="image/*" hidden>
         </div>
         <div class="tp-pal" id="tpPal" role="radiogroup" aria-label="16-color palette"></div>
-        <small class="hint">Pilih warna di palet (kotak pertama = transparan/penghapus; klik dua kali kotak lain untuk mengganti warnanya), lalu klik atau seret di kanvas. Klik piksel yang sudah berwarna sama untuk menghapusnya. Ikon berwarna disimpan sebagai baris <code>--@icon …</code> di awal kode (tidak tampil di editor); kolom hex di atas otomatis berisi siluetnya sebagai cadangan 1-bit.</small>
+        <small class="hint">Pick a palette color (first box = transparent/eraser; double-click another box to change it), then click or drag to draw.<code>--@icon …</code> at the top of the code (hidden in the editor); the hex field above is filled with its silhouette as a 1-bit fallback.</small>
       </div>
     </details>
       
@@ -1140,7 +1140,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       <div class="sim-left">
         <canvas id="padStrip"></canvas>
         <div class="oled-wrap" id="oledWrap">
-          <canvas id="oled" width="320" height="240" aria-label="Layar LCD (landscape 320×240, area aplikasi 320×192 / potret 240×320, area aplikasi 240×272; bar navigasi di bawah); klik/seret = sentuhan; seret kotak navigasi: atas = Home, kiri = Back, kanan = Recents; tombol di kanan bar = putar layar"></canvas>
+          <canvas id="oled" width="320" height="240" aria-label="LCD screen (landscape 320×240, app area 320×192 / portrait 240×320, app area 240×272; navigation bar below); click/drag = touch."></canvas>
           <div id="simLoad" aria-hidden="true"><div class="sim-load-bar"><i id="simLoadFill"></i></div><b id="simLoadPct">0%</b></div>
         </div>
         <div class="sim-enc">
@@ -1156,7 +1156,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           <button type="button" id="simRun">▶ Run</button>
           <button type="button" id="simStop">■ Stop</button>
           <button type="button" id="simReset">Reset code</button>
-          <button type="button" id="simRotate" title="Rotate screen landscape ⇄ potret (sama dengan tombol rotate di bar navigasi)">⟳ Rotate screen</button>
+          <button type="button" id="simRotate" title="Rotate screen landscape ⇄ portrait (same as the navigation bar button)">⟳ Rotate screen</button>
         </div>
         <div class="sim-ind"><div id="led"></div><div id="ledTxt">LED: auto</div><div id="buzTxt">Buzzer: –</div></div>
         <div class="sim-opts">
@@ -1484,7 +1484,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     const FORBIDDEN = set("load loadstring loadfile dofile require io os package coroutine debug collectgarbage print warn rawset setmetatable getmetatable");
     const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech net vyn nav app loading");
     const CALLBACKS = { draw: [], on_touch: ["pad", "touched"], on_sw: ["pressed"], on_swipe: ["direction"], on_encoder: ["step"], on_text: ["text", "submitted"], on_pointer: ["state", "x", "y"], on_resize: ["width", "height", "orientation"], on_back: [] };   // on_back global = aplikasi lama tanpa nav.page; di laman: handler on_back milik laman
-    const HINTS = { unpack: "gunakan table.unpack", loadstring: "", setfenv: "tidak ada di Lua 5.4", getfenv: "tidak ada di Lua 5.4", bit: "gunakan operator & | ~ << >>", bit32: "gunakan operator & | ~ << >>" };
+    const HINTS = { unpack: "gunakan table.unpack", loadstring: "", setfenv: "does not exist in Lua 5.4", getfenv: "does not exist in Lua 5.4", bit: "gunakan operator & | ~ << >>", bit32: "gunakan operator & | ~ << >>" };
 
     // ---------- Tokenizer ----------
     function tokenize(src) {
@@ -1501,7 +1501,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         const close = "]" + "=".repeat(lv) + "]";
         let out = "";
         for (;;) {
-          if (i >= n) err(`${what} tidak ditutup (dimulai di baris ${sl})`, sl, sc);
+          if (i >= n) err(`${what} is not closed (started on line ${sl})`, sl, sc);
           if (src.startsWith(close, i)) { i += close.length; return out; }
           if (src[i] === "\n" || src[i] === "\r") { nl(); out += "\n"; } else out += src[i++];
         }
@@ -1544,7 +1544,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           const isHex = /^0[xX]/.test(raw);
           const okDec = /^(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(raw);
           const okHex = /^0[xX]([0-9a-fA-F]+\.?[0-9a-fA-F]*|\.[0-9a-fA-F]+)([pP][+-]?\d+)?$/.test(raw);
-          if (isHex ? !okHex : !okDec) err(`angka tidak valid dekat '${raw}'`, l0, c0);
+          if (isHex ? !okHex : !okDec) err(`invalid number near '${raw}'`, l0, c0);
           const isInt = isHex ? !/[.pP]/.test(raw) : !/[.eE]/.test(raw);
           const value = isHex && isInt ? parseInt(raw, 16) : isHex ? NaN : Number(raw);
           i = j;
@@ -1555,10 +1555,10 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           i++;
           let out = "";
           for (;;) {
-            if (i >= n) err("string tidak ditutup", l0, c0);
+            if (i >= n) err("unclosed string", l0, c0);
             const d = src[i];
             if (d === c) { i++; break; }
-            if (d === "\n" || d === "\r") err("string tidak ditutup (ada baris baru di dalam string)", l0, c0);
+            if (d === "\n" || d === "\r") err("unclosed string (line break inside string)", l0, c0);
             if (d === "\\") {
               i++;
               const e = src[i];
@@ -1566,23 +1566,23 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
               else if (e === "\n" || e === "\r") { nl(); out += "\n"; }
               else if (e === "x") {
                 const h = src.substr(i + 1, 2);
-                if (!/^[0-9A-Fa-f]{2}$/.test(h)) err("escape \\x tidak valid");
+                if (!/^[0-9A-Fa-f]{2}$/.test(h)) err("invalid \\x escape");
                 out += String.fromCharCode(parseInt(h, 16)); i += 3;
               }
               else if (e === "z") { i++; while (i < n && /\s/.test(src[i])) { if (src[i] === "\n" || src[i] === "\r") nl(); else i++; } }
               else if (e !== undefined && /[0-9]/.test(e)) {
                 const m = /^\d{1,3}/.exec(src.slice(i, i + 3))[0];
-                if (parseInt(m, 10) > 255) err("escape desimal lebih dari 255");
+                if (parseInt(m, 10) > 255) err("decimal escape above 255");
                 out += String.fromCharCode(parseInt(m, 10)); i += m.length;
               }
               else if (e === "u") {
                 const m = /^u\{([0-9A-Fa-f]+)\}/.exec(src.slice(i, i + 14));
-                if (!m) err("escape \\u{XXX} tidak valid");
+                if (!m) err("invalid \\u{XXX} escape");
                 const cp = parseInt(m[1], 16);
                 if (cp > 0x7FFFFFFF) err("escape \\u terlalu besar");
                 out += cp <= 0x10FFFF ? String.fromCodePoint(cp) : "\uFFFD"; i += m[0].length;
               }
-              else err(`escape tidak valid '\\${e === undefined ? "" : e}'`);
+              else err(`invalid escape '\\${e === undefined ? "" : e}'`);
             } else { out += d; i++; }
           }
           push("str", out);
@@ -1596,7 +1596,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         if (OPS3.includes(s3)) { i += 3; push("op", s3); continue; }
         if (OPS2.includes(s2)) { i += 2; push("op", s2); continue; }
         if (OPS1.includes(c)) { i++; push("op", c); continue; }
-        err(`karakter tidak dikenal '${c}'`, l0, c0);
+        err(`unknown character '${c}'`, l0, c0);
       }
       toks.push({ t: "eof", v: "<eof>", line, col: i - ls + 1 });
       return toks;
@@ -1620,18 +1620,18 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         const d = t.match(/^--@permission(?![A-Za-z0-9_])\s*(.*)$/);
         if (!d) continue;
         const ln = i + 1, body = d[1].trim();
-        if (!head) { add("error", ln, col, "--@permission harus ditulis di komentar kepala, sebelum baris kode pertama (di sini diabaikan firmware)"); continue; }
+        if (!head) { add("error", ln, col, "--@permission must be in the header comments, before the first line of code (firmware ignores it here)"); continue; }
         const idm = body.match(/^([A-Za-z]*)(.*)$/), id = idm[1], rest = idm[2];
-        if (!id) { add("error", ln, col, body ? "sintaks: deskripsi izin tanpa deklarasi izin. Tulis: --@permission mic \"alasan\"" : "sintaks: --@permission kosong. Tulis: --@permission mic \"alasan\""); continue; }
-        if (!PERM_IDS.includes(id)) { add("error", ln, col, `sintaks: izin "${id}" tidak dikenal (pilihan: mic, speech, internet)`); continue; }
-        if (seen.has(id)) { add("error", ln, col, `izin ${id} dideklarasikan lebih dari sekali`); continue; }
-        if (!rest.trim()) { add("error", ln, col, `deklarasi izin ${id} tanpa deskripsi alasan. Tulis: --@permission ${id} "alasan"`); continue; }
+        if (!id) { add("error", ln, col, body ? "syntax: description without a permission. Write: --@permission mic \"reason\"" : "sintaks: --@permission kosong. Tulis: --@permission mic \"alasan\""); continue; }
+        if (!PERM_IDS.includes(id)) { add("error", ln, col, `syntax: unknown permission '${id}' (options: mic, speech, internet)`); continue; }
+        if (seen.has(id)) { add("error", ln, col, `permission ${id} is declared more than once`); continue; }
+        if (!rest.trim()) { add("error", ln, col, `permission ${id} has no reason. Write: --@permission ${id} 'reason'`); continue; }
         const q = rest.match(/^\s+"([^"]*)"$/);
-        if (!q) { add("error", ln, col, `sintaks: alasan izin ${id} harus satu teks dalam tanda kutip ganda, tanpa apa pun sesudahnya`); continue; }
+        if (!q) { add("error", ln, col, `syntax: the reason for ${id} must be one double-quoted text with nothing after it`); continue; }
         const why = q[1].trim();
-        if (!why) { add("error", ln, col, `deklarasi izin ${id} tanpa deskripsi alasan (teks kosong)`); continue; }
-        if (new TextEncoder().encode(q[1]).length > 80) { add("error", ln, col, `alasan izin ${id} terlalu panjang (maksimum 80 karakter)`); continue; }
-        if (/[^\x20-\x7E]/.test(why)) add("warning", ln, col, "alasan izin: karakter non-ASCII tampil sebagai '?' di layar jam");
+        if (!why) { add("error", ln, col, `permission ${id} has no reason (empty text)`); continue; }
+        if (new TextEncoder().encode(q[1]).length > 80) { add("error", ln, col, `reason for ${id} is too long (max 80 characters)`); continue; }
+        if (/[^\x20-\x7E]/.test(why)) add("warning", ln, col, "permission reason: non-ASCII characters show as '?' on the watch");
         seen.add(id); list.push({ id, why: why.replace(/[^\x20-\x7E]/g, "?"), line: ln, col });
       }
       return { list, diags };
@@ -1664,9 +1664,9 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       if (!toks) return out;
       const used = scanPerms(toks);
       for (const id of Object.keys(used)) if (!p.list.some(x => x.id === id))
-        out.push({ sev: "error", line: used[id].line, col: used[id].col, msg: `akses ${id} tanpa deklarasi izin. Tambahkan di kepala program: --@permission ${id} "alasan"` });
+        out.push({ sev: "error", line: used[id].line, col: used[id].col, msg: `${id} used without permission declaration. Add to the header: --@permission ${id} 'reason'` });
       for (const x of p.list) if (!used[x.id])
-        out.push({ sev: "warning", line: x.line, col: x.col, msg: `izin ${x.id} dideklarasikan tetapi tidak pernah dipakai di kode` });
+        out.push({ sev: "warning", line: x.line, col: x.col, msg: `permission ${x.id} is declared but never used in the code` });
       return out;
     }
 
@@ -1706,7 +1706,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
 
       function finishFunc() {
         const f = fs();
-        for (const g of f.gotos) if (!f.labels.has(g.name)) add("error", g.line, g.col, `tidak ada label '${g.name}' untuk goto`);
+        for (const g of f.gotos) if (!f.labels.has(g.name)) add("error", g.line, g.col, `no label '${g.name}' for goto`);
       }
 
       function nameInfo(t) {
@@ -1719,11 +1719,11 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         if (base.kind === "name" && !base.local && key !== null) {
           const lib = base.name;
           if (has(API, lib)) {
-            if (!has(API[lib], key)) add("error", t.line, t.col, `'${lib}.${key}' tidak tersedia di firmware VynWatch (tersedia: ${Object.keys(API[lib]).join(", ")})`);
+            if (!has(API[lib], key)) add("error", t.line, t.col, `'${lib}.${key}' is not available in VynWatch firmware (available: ${Object.keys(API[lib]).join(', ')})`);
           } else if (lib === "string" && key === "dump") {
-            add("error", t.line, t.col, "'string.dump' dibuang dari sandbox VynWatch");
+            add("error", t.line, t.col, "'string.dump' is removed from the VynWatch sandbox");
           } else if (has(LIBS, lib) && !LIBS[lib].has(key)) {
-            add("warning", t.line, t.col, `'${lib}.${key}' tidak ada di Lua 5.4 (nilainya nil, memanggilnya menghentikan aplikasi)`);
+            add("warning", t.line, t.col, `'${lib}.${key}' does not exist in Lua 5.4 (it is nil; calling it stops the app)`);
           }
         }
         return { kind: "index", base, key, line: t.line, col: t.col };
@@ -1734,7 +1734,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         const REF = "@[A-Za-z0-9_]+\\.(?:left|top|right|bottom|x|y|w|h|width|height|cx|cy)";
         const TERM = `(?:(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:%(?:w|h|${REF})?|px)?|${REF})`;
         if (str.trim() === "") return "ekspresi posisi kosong";
-        if (!new RegExp(`^\\s*[+-]?\\s*${TERM}(?:\\s*[+-]\\s*${TERM})*\\s*$`).test(str)) return `ekspresi posisi "${str.slice(0, 24)}" tidak valid (contoh: "50%", "100%-8", "@kartu.right+4")`;
+        if (!new RegExp(`^\\s*[+-]?\\s*${TERM}(?:\\s*[+-]\\s*${TERM})*\\s*$`).test(str)) return `invalid position expression '${str.slice(0, 24)}' (examples: '50%', '100%-8', '@card.right+4')`;
         return null;
       }
       function checkApiCall(name, spec, args, t) {
@@ -1743,124 +1743,124 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           const fnn = name.slice(4), pos = a => ({ line: a.line || t.line, col: a.col || t.col });
           if (!args.length) { add("error", t.line, t.col, `${name} membutuhkan nama laman (string)`); return; }
           const a = args[0], pa = pos(a);
-          if (a.kind === "table" || a.kind === "func" || a.kind === "lit") add("error", pa.line, pa.col, `argumen ke-1 ${name} harus string (nama laman)`);
+          if (a.kind === "table" || a.kind === "func" || a.kind === "lit") add("error", pa.line, pa.col, `argument 1 of ${name} must be a string (page name)`);
           else if (a.kind === "str") {
-            if (a.value.length < 1 || a.value.length > 16) add("error", pa.line, pa.col, `${name}: nama laman harus 1..16 karakter (di luar itu menghentikan aplikasi)`);
-            else if (/[^A-Za-z0-9_.\-]/.test(a.value)) add("error", pa.line, pa.col, `${name}: nama laman hanya boleh huruf, angka, _ - . (di luar itu menghentikan aplikasi)`);
-            else if (fnn === "page" && /^(pop|exit|ignore)$/.test(a.value)) add("error", pa.line, pa.col, `nav.page: nama laman "${a.value}" dicadangkan untuk aturan Back (pop/exit/ignore)`);
+            if (a.value.length < 1 || a.value.length > 16) add("error", pa.line, pa.col, `${name}: page name must be 1..16 characters (otherwise the app stops)`);
+            else if (/[^A-Za-z0-9_.\-]/.test(a.value)) add("error", pa.line, pa.col, `${name}: page name allows only letters, digits, _ - . (otherwise the app stops)`);
+            else if (fnn === "page" && /^(pop|exit|ignore)$/.test(a.value)) add("error", pa.line, pa.col, `nav.page: page name '${a.value}' is reserved for Back rules (pop/exit/ignore)`);
           }
           if (fnn === "page") {
             const b = args[1];
-            if (!b) add("error", t.line, t.col, "nav.page membutuhkan tabel handler sebagai argumen ke-2 (draw wajib)");
-            else if (b.kind === "num" || b.kind === "str" || b.kind === "func" || b.kind === "lit") add("error", pos(b).line, pos(b).col, "argumen ke-2 nav.page harus tabel { draw = function() ... end, ... }");
+            if (!b) add("error", t.line, t.col, "nav.page needs a handler table as argument 2 (draw is required)");
+            else if (b.kind === "num" || b.kind === "str" || b.kind === "func" || b.kind === "lit") add("error", pos(b).line, pos(b).col, "argument 2 of nav.page must be a table { draw = function() ... end, ... }");
           }
-          if (fnn === "pop_to" && args.length > 3) add("warning", t.line, t.col, "nav.pop_to hanya memakai 3 argumen (nama, inklusif, hasil); sisanya diabaikan");
-          else if ((fnn === "start" || fnn === "reset" || fnn === "push" || fnn === "replace") && args.length > 2) add("warning", t.line, t.col, `${name} hanya memakai 2 argumen (nama, params); sisanya diabaikan`);
+          if (fnn === "pop_to" && args.length > 3) add("warning", t.line, t.col, "nav.pop_to uses only 3 arguments (name, inclusive, result); the rest are ignored");
+          else if ((fnn === "start" || fnn === "reset" || fnn === "push" || fnn === "replace") && args.length > 2) add("warning", t.line, t.col, `${name} uses only 2 arguments (name, params); the rest are ignored`);
           return;
         }
         if (/^loading\.(overlay|custom)$/.test(name)) {   // overlay(total [, opsi]) | custom(x, y, sisi, total [, opsi]); total WAJIB: angka > 0 atau false
           const isC = name === "loading.custom", need = isC ? 4 : 1, ti = need - 1, oi = need, at = a => ({ line: a.line || t.line, col: a.col || t.col });
           const lastA = args[args.length - 1], multiA = lastA && (lastA.kind === "call" || lastA.kind === "vararg");
-          if (!multiA && args.length < need) { add("error", t.line, t.col, `${name} membutuhkan ${need} argumen (${isC ? "x, y, sisi, total [, opsi]" : "total [, opsi]"}); total wajib diisi (angka > 0 atau false)`); return; }
-          if (!multiA && args.length > need + 1) add("warning", t.line, t.col, `${name} hanya memakai ${need + 1} argumen; sisanya diabaikan`);
+          if (!multiA && args.length < need) { add("error", t.line, t.col, `${name} needs ${need} arguments (${isC ? 'x, y, side, total [, options]' : 'total [, options]'}); total is required (number > 0 or false)`); return; }
+          if (!multiA && args.length > need + 1) add("warning", t.line, t.col, `${name} uses only ${need + 1} arguments; the rest are ignored`);
           if (isC) [0, 1, 2].forEach(i => {
             const a = args[i]; if (!a) return; const pa = at(a);
-            if (a.kind === "str") { const e = lintPos(a.value); if (e) add("error", pa.line, pa.col, `argumen ke-${i + 1} ${name}: ${e}`); }
-            else if (a.kind === "lit" || a.kind === "table" || a.kind === "func") add("error", pa.line, pa.col, `argumen ke-${i + 1} ${name} tidak valid (harus angka atau string ekspresi relatif)`);
+            if (a.kind === "str") { const e = lintPos(a.value); if (e) add("error", pa.line, pa.col, `argument ${i + 1} of ${name}: ${e}`); }
+            else if (a.kind === "lit" || a.kind === "table" || a.kind === "func") add("error", pa.line, pa.col, `argument ${i + 1} of ${name} is invalid (number or relative expression string required)`);
             else if (i === 2 && a.kind === "num" && (a.value < 40)) add("warning", pa.line, pa.col, `${name}: sisi minimal 40 piksel (nilai lebih kecil dijepit ke 40)`);
           });
           const tt = args[ti]; let totalUnknown = false;
           if (tt) {
             const pt = at(tt);
-            if (tt.kind === "lit" && tt.value === "nil") add("error", pt.line, pt.col, `argumen ke-${ti + 1} ${name} (total) tidak boleh nil: isi angka > 0 atau false (tulis "total or false" bila variabelnya bisa nil)`);
-            else if (tt.kind === "str" || tt.kind === "table" || tt.kind === "func" || (tt.kind === "lit" && tt.value === "true")) add("error", pt.line, pt.col, `argumen ke-${ti + 1} ${name} (total) harus angka > 0 atau false`);
+            if (tt.kind === "lit" && tt.value === "nil") add("error", pt.line, pt.col, `argument ${ti + 1} of ${name} (total) cannot be nil: use a number > 0 or false (write 'total or false' if it can be nil)`);
+            else if (tt.kind === "str" || tt.kind === "table" || tt.kind === "func" || (tt.kind === "lit" && tt.value === "true")) add("error", pt.line, pt.col, `argument ${ti + 1} of ${name} (total) must be a number > 0 or false`);
             else if ((tt.kind === "lit" && tt.value === "false") || (tt.kind === "num" && tt.value <= 0)) totalUnknown = true;
           }
           const ob = args[oi];
           if (ob) {
             const po = at(ob);
-            if (ob.kind === "num" || ob.kind === "str" || ob.kind === "func" || (ob.kind === "lit" && ob.value !== "nil")) add("error", po.line, po.col, `argumen ke-${oi + 1} ${name} harus tabel opsi { anim, ring, done, number, since }`);
+            if (ob.kind === "num" || ob.kind === "str" || ob.kind === "func" || (ob.kind === "lit" && ob.value !== "nil")) add("error", po.line, po.col, `argument ${oi + 1} of ${name} must be an options table { anim, ring, done, number, since }`);
             else if (ob.kind === "table" && ob.fields) {
               const f = ob.fields, truthyLit = n => n && !(n.kind === "lit" && (n.value === "false" || n.value === "nil"));
-              Object.keys(f).forEach(k => { if (!/^(anim|ring|done|number|since)$/.test(k)) add("warning", at(f[k]).line, at(f[k]).col, `${name}: opsi "${k}" tidak dikenal (anim, ring, done, number, since)`); });
+              Object.keys(f).forEach(k => { if (!/^(anim|ring|done|number|since)$/.test(k)) add("warning", at(f[k]).line, at(f[k]).col, `${name}: unknown option '${k}' (anim, ring, done, number, since)`); });
               const num = f.number && f.number.kind === "str" ? f.number.value : null;
-              if (f.number && f.number.kind === "str" && num !== "percent" && num !== "stopwatch") add("error", at(f.number).line, at(f.number).col, `${name}: number harus "percent" atau "stopwatch"`);
-              if (num === "stopwatch" && !f.since) add("error", at(f.number).line, at(f.number).col, `${name}: number = "stopwatch" wajib disertai since = input.millis() saat proses dimulai`);
+              if (f.number && f.number.kind === "str" && num !== "percent" && num !== "stopwatch") add("error", at(f.number).line, at(f.number).col, `${name}: number must be 'percent' or 'stopwatch'`);
+              if (num === "stopwatch" && !f.since) add("error", at(f.number).line, at(f.number).col, `${name}: number = 'stopwatch' requires since = input.millis() from when the process started`);
               if (num === "stopwatch" && f.since && f.since.kind === "call") add("warning", at(f.since).line, at(f.since).col, `${name}: since sebaiknya disimpan sekali saat proses dimulai, jangan diisi ulang tiap frame`);
-              if (totalUnknown && (truthyLit(f.ring) || num === "percent")) add("warning", at(f.ring || f.number).line, at(f.ring || f.number).col, `${name}: cincin progres dan persentase dilarang bila total tidak diketahui (bagian itu dibuang, hasilnya false, "total_unknown")`);
-              if (f.anim && f.anim.kind === "lit" && f.anim.value === "false" && !truthyLit(f.ring) && !f.number) add("warning", at(f.anim).line, at(f.anim).col, `${name}: tanpa anim, ring, dan number tidak ada komponen untuk digambar (hasilnya false, "empty")`);
+              if (totalUnknown && (truthyLit(f.ring) || num === "percent")) add("warning", at(f.ring || f.number).line, at(f.ring || f.number).col, `${name}: progress ring and percentage are not allowed when total is unknown (dropped; returns false, 'total_unknown')`);
+              if (f.anim && f.anim.kind === "lit" && f.anim.value === "false" && !truthyLit(f.ring) && !f.number) add("warning", at(f.anim).line, at(f.anim).col, `${name}: without anim, ring and number there is nothing to draw (returns false, 'empty')`);
             }
           }
           return;
         }
         if (name === "keyboard.request") {   // keyboard.request(prompt [, initial [, max_len]]): argumen ke-2 dan ke-3 opsional
-          if (!args.length) { add("error", t.line, t.col, "keyboard.request membutuhkan minimal 1 argumen (prompt)"); return; }
-          if (args.length > 3) add("warning", t.line, t.col, "keyboard.request hanya memakai 3 argumen (prompt, initial, max_len); sisanya diabaikan");
+          if (!args.length) { add("error", t.line, t.col, "keyboard.request needs at least 1 argument (prompt)"); return; }
+          if (args.length > 3) add("warning", t.line, t.col, "keyboard.request uses only 3 arguments (prompt, initial, max_len); the rest are ignored");
           const nilLit = a => a.kind === "lit" && a.value === "nil";
           [0, 1].forEach(i => {
             const a = args[i]; if (!a || (i === 1 && nilLit(a))) return;
             if (a.kind === "num" || a.kind === "table" || a.kind === "func" || a.kind === "lit")
-              add("error", a.line || t.line, a.col || t.col, `argumen ke-${i + 1} keyboard.request harus string`);
+              add("error", a.line || t.line, a.col || t.col, `argument ${i + 1} of keyboard.request must be a string`);
             else if (a.kind === "str" && i === 0 && a.value.length > 15)
               add("warning", a.line || t.line, a.col || t.col, "keyboard.request: prompt dipotong firmware menjadi 15 karakter");
             else if (a.kind === "str" && /[^\x20-\x7E]/.test(a.value))
-              add("warning", a.line || t.line, a.col || t.col, "keyboard.request: karakter non-ASCII diabaikan firmware (keyboard virtual hanya ASCII)");
+              add("warning", a.line || t.line, a.col || t.col, "keyboard.request: firmware ignores non-ASCII characters (the virtual keyboard is ASCII only)");
           });
           const m = args[2];
           if (m && !nilLit(m)) {
-            if (m.kind === "table" || m.kind === "func" || m.kind === "lit") add("error", m.line || t.line, m.col || t.col, "argumen ke-3 keyboard.request (max_len) harus angka");
-            else if (m.kind === "str" && !(m.value.trim() !== "" && isFinite(Number(m.value)))) add("error", m.line || t.line, m.col || t.col, `argumen ke-3 keyboard.request (max_len) harus angka, bukan string "${m.value.slice(0, 20)}"`);
-            else if (m.kind === "num" && !(Number.isInteger(m.value) && m.value >= 1 && m.value <= 4000)) add("error", m.line || t.line, m.col || t.col, "keyboard.request: max_len harus bilangan bulat 1–4000 (di luar itu menghentikan aplikasi)");
+            if (m.kind === "table" || m.kind === "func" || m.kind === "lit") add("error", m.line || t.line, m.col || t.col, "argument 3 of keyboard.request (max_len) must be a number");
+            else if (m.kind === "str" && !(m.value.trim() !== "" && isFinite(Number(m.value)))) add("error", m.line || t.line, m.col || t.col, `argument 3 of keyboard.request (max_len) must be a number, not the string '${m.value.slice(0, 20)}'`);
+            else if (m.kind === "num" && !(Number.isInteger(m.value) && m.value >= 1 && m.value <= 4000)) add("error", m.line || t.line, m.col || t.col, "keyboard.request: max_len must be an integer 1-4000 (otherwise the app stops)");
           }
           return;
         }
         if (name === "speech.transcribe") {   // speech.transcribe(audio [, opsi] [, callback]): audio = string biner ATAU tabel string; opsi = tabel; callback = fungsi
-          if (!args.length) { add("error", t.line, t.col, "speech.transcribe membutuhkan audio (string biner atau tabel potongan string)"); return; }
-          if (args.length > 3) add("warning", t.line, t.col, "speech.transcribe hanya memakai 3 argumen (audio, opsi, callback); sisanya diabaikan");
+          if (!args.length) { add("error", t.line, t.col, "speech.transcribe needs audio (binary string or table of chunks)"); return; }
+          if (args.length > 3) add("warning", t.line, t.col, "speech.transcribe uses only 3 arguments (audio, options, callback); the rest are ignored");
           const a1 = args[0];
-          if (a1.kind === "num" || a1.kind === "func" || a1.kind === "lit") add("error", a1.line || t.line, a1.col || t.col, "argumen ke-1 speech.transcribe harus string audio atau tabel potongan string (mis. hasil mic.read)");
+          if (a1.kind === "num" || a1.kind === "func" || a1.kind === "lit") add("error", a1.line || t.line, a1.col || t.col, "argument 1 of speech.transcribe must be an audio string or table of chunks (e.g. from mic.read)");
           args.slice(1, 3).forEach((a, i) => {
             if (a && (a.kind === "num" || a.kind === "str" || (a.kind === "lit" && a.value !== "nil")))
-              add("error", a.line || t.line, a.col || t.col, `argumen ke-${i + 2} speech.transcribe harus ${i === 0 ? "tabel opsi atau fungsi callback" : "fungsi callback"}`);
+              add("error", a.line || t.line, a.col || t.col, `argument ${i + 2} of speech.transcribe must be ${i === 0 ? 'an options table or callback function' : 'a callback function'}`);
           });
           return;
         }
         if (name === "mic.pack") {   // mic.pack(tabel angka) -> string pcm16 (maks 8192 sampel)
-          if (args.length !== 1) add("error", t.line, t.col, "mic.pack membutuhkan tepat 1 argumen (tabel angka)");
+          if (args.length !== 1) add("error", t.line, t.col, "mic.pack needs exactly 1 argument (table of numbers)");
           const a = args[0];
-          if (a && (a.kind === "num" || a.kind === "str" || a.kind === "func" || a.kind === "lit")) add("error", a.line || t.line, a.col || t.col, "argumen ke-1 mic.pack harus tabel angka");
+          if (a && (a.kind === "num" || a.kind === "str" || a.kind === "func" || a.kind === "lit")) add("error", a.line || t.line, a.col || t.col, "argument 1 of mic.pack must be a table of numbers");
           return;
         }
         if (/^net\.(request|get|head|delete|post|put|patch)$/.test(name)) {   // net.request(opsi|url [, cb]) | net.get/head/delete(url [, opsi [, cb]]) | net.post/put/patch(url, body|form [, opsi [, cb]])
           const m = name.slice(4), isReq = m === "request", hasBody = m === "post" || m === "put" || m === "patch", maxA = isReq ? 2 : hasBody ? 4 : 3;
-          if (!args.length) { add("error", t.line, t.col, `${name} membutuhkan minimal 1 argumen (${isReq ? "tabel opsi atau string URL" : "URL"})`); return; }
-          if (args.length > maxA) add("warning", t.line, t.col, `${name} hanya memakai ${maxA} argumen; sisanya diabaikan`);
+          if (!args.length) { add("error", t.line, t.col, `${name} needs at least 1 argument (${isReq ? 'options table or URL string' : 'URL'})`); return; }
+          if (args.length > maxA) add("warning", t.line, t.col, `${name} uses only ${maxA} arguments; the rest are ignored`);
           const at = a => ({ line: a.line || t.line, col: a.col || t.col });
           const a0 = args[0], p0 = at(a0);
           if (isReq ? (a0.kind === "num" || a0.kind === "func" || a0.kind === "lit") : (a0.kind === "num" || a0.kind === "table" || a0.kind === "func" || a0.kind === "lit"))
-            add("error", p0.line, p0.col, `argumen ke-1 ${name} harus ${isReq ? "tabel opsi atau string URL" : "string (URL)"}`);
+            add("error", p0.line, p0.col, `argument 1 of ${name} must be ${isReq ? 'an options table or URL string' : 'a string (URL)'}`);
           if (a0.kind === "str") {
             const u = a0.value;
-            if (!/^https?:\/\//i.test(u)) add("warning", p0.line, p0.col, `${name}: URL harus diawali http:// atau https:// (hasilnya galat app/bad_request)`);
+            if (!/^https?:\/\//i.test(u)) add("warning", p0.line, p0.col, `${name}: URL must start with http:// or https:// (returns app/bad_request)`);
             else if (/^http:\/\//i.test(u)) add("warning", p0.line, p0.col, `${name}: ponsel memblokir HTTP polos (galat tahap phone); pakai https://`);
-            if (/[\x00-\x20\x7f]/.test(u)) add("warning", p0.line, p0.col, `${name}: URL mengandung spasi/karakter kontrol; encode dengan net.urlencode (hasilnya galat app/bad_request)`);
-            if (u.length > 512) add("warning", p0.line, p0.col, `${name}: URL lebih dari 512 karakter (hasilnya galat app/bad_request)`);
+            if (/[\x00-\x20\x7f]/.test(u)) add("warning", p0.line, p0.col, `${name}: URL has spaces or control characters; encode with net.urlencode (returns app/bad_request)`);
+            if (u.length > 512) add("warning", p0.line, p0.col, `${name}: URL is longer than 512 characters (returns app/bad_request)`);
           }
           args.slice(1, maxA).forEach((a, k) => {
             const i = k + 1, pa = at(a), isBody = hasBody && i === 1;
             if (isBody) {
-              if (a.kind === "num" || a.kind === "func" || (a.kind === "lit" && a.value !== "nil")) add("error", pa.line, pa.col, `argumen ke-${i + 1} ${name} harus string (body) atau tabel (form)`);
-            } else if (a.kind === "num" || a.kind === "str" || (a.kind === "lit" && a.value !== "nil")) add("error", pa.line, pa.col, `argumen ke-${i + 1} ${name} harus tabel opsi atau fungsi callback`);
+              if (a.kind === "num" || a.kind === "func" || (a.kind === "lit" && a.value !== "nil")) add("error", pa.line, pa.col, `argument ${i + 1} of ${name} must be a string (body) or table (form)`);
+            } else if (a.kind === "num" || a.kind === "str" || (a.kind === "lit" && a.value !== "nil")) add("error", pa.line, pa.col, `argument ${i + 1} of ${name} must be an options table or callback function`);
           });
           return;
         }
         if (name === "vyn.request") {   // vyn.request(resource [, params_table])
-          if (!args.length) { add("error", t.line, t.col, "vyn.request membutuhkan minimal 1 argumen (nama resource)"); return; }
-          if (args.length > 2) add("warning", t.line, t.col, "vyn.request hanya memakai 2 argumen (resource, params); sisanya diabaikan");
+          if (!args.length) { add("error", t.line, t.col, "vyn.request needs at least 1 argument (resource name)"); return; }
+          if (args.length > 2) add("warning", t.line, t.col, "vyn.request uses only 2 arguments (resource, params); the rest are ignored");
           const a = args[0], b = args[1];
-          if (a.kind === "str" && !VYN_RES.has(a.value)) add("warning", a.line || t.line, a.col || t.col, `vyn.request: resource "${a.value}" tidak dikenal di Device API v7 (hasilnya error=\"unknown_resource\")`);
-          else if (a.kind === "num" || a.kind === "table" || a.kind === "func" || a.kind === "lit") add("error", a.line || t.line, a.col || t.col, "argumen ke-1 vyn.request harus string (nama resource)");
-          if (b && (b.kind === "num" || b.kind === "str" || b.kind === "func")) add("error", b.line || t.line, b.col || t.col, "argumen ke-2 vyn.request harus tabel params");
+          if (a.kind === "str" && !VYN_RES.has(a.value)) add("warning", a.line || t.line, a.col || t.col, `vyn.request: unknown resource '${a.value}' in Device API v7 (returns error=\"unknown_resource\")`);
+          else if (a.kind === "num" || a.kind === "table" || a.kind === "func" || a.kind === "lit") add("error", a.line || t.line, a.col || t.col, "argument 1 of vyn.request must be a string (resource name)");
+          if (b && (b.kind === "num" || b.kind === "str" || b.kind === "func")) add("error", b.line || t.line, b.col || t.col, "argument 2 of vyn.request must be a params table");
           return;
         }
         let optN = 0;
@@ -1868,57 +1868,57 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         const reqN = spec.length - optN, nilArg = a => a.kind === "lit" && a.value === "nil";
         const last = args[args.length - 1];
         const multi = last && (last.kind === "call" || last.kind === "vararg");
-        if (!multi && args.length < reqN) add("error", t.line, t.col, `${name} membutuhkan ${reqN} argumen, hanya ${args.length} diberikan`);
-        else if (!multi && args.length > spec.length) add("warning", t.line, t.col, `${name} hanya memakai ${spec.length} argumen; sisanya diabaikan`);
+        if (!multi && args.length < reqN) add("error", t.line, t.col, `${name} needs ${reqN} arguments, only ${args.length} given`);
+        else if (!multi && args.length > spec.length) add("warning", t.line, t.col, `${name} uses only ${spec.length} arguments; the rest are ignored`);
         args.forEach((a, i) => {
           let s = spec[i];
           if (!s) return;
           if (i >= reqN && nilArg(a)) return;                       // argumen opsional = nil -> default
           if (s === "c" || s === "f") s = "n";
-          const label = `argumen ke-${i + 1} ${name}`;
+          const label = `argument ${i + 1} of ${name}`;
           if (s === "p") {                                          // posisi: angka (pecahan dibulatkan) atau string ekspresi relatif
             if (a.kind === "str") { const e = lintPos(a.value); if (e) add("error", a.line || t.line, a.col || t.col, `${label}: ${e}`); }
-            else if (a.kind === "lit" || a.kind === "table" || a.kind === "func") add("error", a.line || t.line, a.col || t.col, `${label} tidak valid (harus angka atau string ekspresi relatif)`);
+            else if (a.kind === "lit" || a.kind === "table" || a.kind === "func") add("error", a.line || t.line, a.col || t.col, `${label} is invalid (number or relative expression string required)`);
             return;
           }
           const booleanLiteral = s === "v" && a.kind === "lit" && (a.value === "true" || a.value === "false");
           if ((a.kind === "lit" && !booleanLiteral) || a.kind === "table" || a.kind === "func"
               || (s === "s" && a.kind === "num"))
             add("error", a.line || t.line, a.col || t.col,
-                `${label} tidak valid (${s === "s" ? "harus string" : s === "v" ? "harus string, angka, atau boolean" : "harus angka"})`);
-          else if (s === "n" && a.kind === "str" && !(a.value.trim() !== "" && isFinite(Number(a.value)))) add("error", t.line, t.col, `${label} harus angka, bukan string "${a.value.slice(0, 20)}"`);
+                `${label} is invalid (${s === 's' ? 'string required' : s === 'v' ? 'string, number or boolean required' : 'number required'})`);
+          else if (s === "n" && a.kind === "str" && !(a.value.trim() !== "" && isFinite(Number(a.value)))) add("error", t.line, t.col, `${label} must be a number, not the string '${a.value.slice(0, 20)}'`);
         });
         args.forEach((a, i) => {
           if (spec[i] === "c" && a.kind === "num" && !(Number.isInteger(a.value) && a.value >= 0 && a.value <= 0xFFFFFF))
-            add("error", a.line || t.line, a.col || t.col, `argumen ke-${i + 1} ${name}: warna harus bilangan bulat 0..0xFFFFFF (gunakan screen.rgb(r, g, b) atau 0xRRGGBB)`);
+            add("error", a.line || t.line, a.col || t.col, `argument ${i + 1} of ${name}: color must be an integer 0..0xFFFFFF (use screen.rgb(r, g, b) or 0xRRGGBB)`);
           if (spec[i] === "n" && a.kind === "num" && !Number.isInteger(a.value))
-            add("error", a.line || t.line, a.col || t.col, `argumen ke-${i + 1} ${name} harus bilangan bulat (pecahan menghentikan aplikasi: "number has no integer representation")`);
+            add("error", a.line || t.line, a.col || t.col, `argument ${i + 1} of ${name} must be an integer (a fraction stops the app: 'number has no integer representation')`);
         });
         if (/^storage\.(get|set|remove)$/.test(name) && args[0] && args[0].kind === "str") {
           const k = args[0].value, kb = new TextEncoder().encode(k).length;
-          if (kb < 1 || kb > 15) add("error", t.line, t.col, `${name}: kunci harus 1–15 byte (kunci ini ${kb} byte)`);
+          if (kb < 1 || kb > 15) add("error", t.line, t.col, `${name}: key must be 1-15 bytes (this key is ${kb} bytes)`);
           else if (k === "__owner") add("error", t.line, t.col, `${name}: kunci "__owner" dicadangkan firmware`);
         }
         if (name === "storage.set" && args[1] && args[1].kind === "str" && new TextEncoder().encode(args[1].value).length > 1023)
           add("error", t.line, t.col, "storage.set: string maksimal 1023 byte");
         if (name === "screen.text" && args[2] && args[2].kind === "str") {
           const v = args[2].value;
-          if (/[^\x00-\x7F]/.test(v)) add("warning", t.line, t.col, "screen.text: karakter non-ASCII diabaikan firmware");
+          if (/[^\x00-\x7F]/.test(v)) add("warning", t.line, t.col, "screen.text: firmware ignores non-ASCII characters");
           if (v.length > 120) add("warning", t.line, t.col, `screen.text: teks ${v.length} byte melebihi batas 120 byte`);
         }
         if (name === "screen.text" && args[4] && args[4].kind === "num" && !(Number.isInteger(args[4].value) && args[4].value >= 1 && args[4].value <= 4))
           add("warning", t.line, t.col, "screen.text: ukuran huruf dijepit ke 1..4 (font 6×8 piksel dikali ukuran)");
         if (name === "input.touch" && args[0] && args[0].kind === "num" && !(Number.isInteger(args[0].value) && args[0].value >= 1 && args[0].value <= 4))
-          add("error", t.line, t.col, "input.touch: pad harus 1 sampai 4 (di luar itu menghentikan aplikasi)");
+          add("error", t.line, t.col, "input.touch: pad must be 1 to 4 (otherwise the app stops)");
         if (name === "rgb.set") {
           args.slice(0, 3).forEach((a, i) => {
             if (a.kind === "num" && !(Number.isInteger(a.value) && a.value >= 0 && a.value <= 255))
-              add("error", a.line || t.line, a.col || t.col, `rgb.set: ${["merah", "hijau", "biru"][i]} harus bilangan bulat 0–255 (di luar itu menghentikan aplikasi)`);
+              add("error", a.line || t.line, a.col || t.col, `rgb.set: ${['red', 'green', 'blue'][i]} must be an integer 0-255 (otherwise the app stops)`);
           });
         }
         if (name === "sound.buzzer") {
-          if (args[0] && args[0].kind === "num" && (args[0].value < 100 || args[0].value > 10000)) add("error", t.line, t.col, "sound.buzzer: frekuensi harus 100–10.000 Hz (di luar itu menghentikan aplikasi)");
-          if (args[1] && args[1].kind === "num" && (args[1].value < 1 || args[1].value > 2000)) add("error", t.line, t.col, "sound.buzzer: durasi harus 1–2.000 ms (di luar itu menghentikan aplikasi)");
+          if (args[0] && args[0].kind === "num" && (args[0].value < 100 || args[0].value > 10000)) add("error", t.line, t.col, "sound.buzzer: frequency must be 100-10,000 Hz (otherwise the app stops)");
+          if (args[1] && args[1].kind === "num" && (args[1].value < 1 || args[1].value > 2000)) add("error", t.line, t.col, "sound.buzzer: duration must be 1-2,000 ms (otherwise the app stops)");
         }
       }
 
@@ -1927,28 +1927,28 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         if (fn.kind === "index" && fn.base.kind === "name" && !fn.base.local && fn.key !== null && has(API, fn.base.name) && has(API[fn.base.name], fn.key)) {
           const spec = API[fn.base.name][fn.key];
           if (typeof spec === "string") checkApiCall(`${fn.base.name}.${fn.key}`, spec, args, t);
-          else add("error", t.line, t.col, `'${fn.base.name}.${fn.key}' adalah nilai, bukan fungsi`);
+          else add("error", t.line, t.col, `'${fn.base.name}.${fn.key}' is a value, not a function`);
         }
         return { kind: "call", fn, line: t.line, col: t.col };
       }
 
       function methodCall(obj, k, args) {
         if (obj.kind === "name" && !obj.local && has(API, obj.name))
-          add("error", k.line, k.col, `gunakan '${obj.name}.${k.v}(...)' (titik), bukan '${obj.name}:${k.v}(...)'`);
+          add("error", k.line, k.col, `use '${obj.name}.${k.v}(...)' (dot), not '${obj.name}:${k.v}(...)'`);
         return { kind: "call", method: true, line: k.line, col: k.col };
       }
 
       function assignTarget(info) {
         if (info.kind === "name") {
           if (info.local) {
-            if (info.local.attrib) add("error", info.line, info.col, `variabel '${info.name}' bertipe <${info.local.attrib}> tidak dapat ditugaskan ulang`);
+            if (info.local.attrib) add("error", info.line, info.col, `variable '${info.name}' of type <${info.local.attrib}> cannot be reassigned`);
           } else {
             globalAssigned.add(info.name);
             if (has(API, info.name)) add("error", info.line, info.col, `'${info.name}' adalah API firmware; jangan ditimpa`);
           }
         } else if (info.kind === "index") {
           const b = info.base;
-          if (b.kind === "name" && !b.local && has(API, b.name)) add("error", info.line, info.col, `'${b.name}.${info.key}' adalah API firmware (hanya-baca)`);
+          if (b.kind === "name" && !b.local && has(API, b.name)) add("error", info.line, info.col, `'${b.name}.${info.key}' is a firmware API (read-only)`);
         }
       }
 
@@ -1980,7 +1980,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           p++;
           const right = parseExpr(pr[1]);
           if ((o.v === "//" || o.v === "%") && right.kind === "num" && right.isInt && right.value === 0)
-            add("warning", o.line, o.col, `operasi integer '${o.v}' dengan 0 menimbulkan error saat dijalankan`);
+            add("warning", o.line, o.col, `integer operation '${o.v}' with 0 raises a runtime error`);
           left = { kind: "other" };
         }
         depth--;
@@ -2004,7 +2004,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         if (t.t === "op") {
           if (t.v === "...") {
             p++;
-            if (!fs().vararg) throw new LuaSyntaxError("'...' tidak dapat dipakai di luar fungsi vararg", t.line, t.col);
+            if (!fs().vararg) throw new LuaSyntaxError("'...' cannot be used outside a vararg function", t.line, t.col);
             return { kind: "vararg" };
           }
           if (t.v === "{") return parseTable();
@@ -2035,7 +2035,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           expect(")", t);
           return args;
         }
-        return fail("argumen fungsi diharapkan");
+        return fail("function arguments expected");
       }
 
       function parsePrimary() {
@@ -2138,7 +2138,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
               const loop = { exit: false };
               loopBody(loop);
               expect("end", t);
-              if (cond.truthy && !loop.exit) add("error", t.line, t.col, "loop tak berujung tanpa 'break'/'return'; melewati batas ±30.000 instruksi dan aplikasi dihentikan");
+              if (cond.truthy && !loop.exit) add("error", t.line, t.col, "endless loop without 'break'/'return'; it exceeds the ±30,000 instruction limit and the app is stopped");
               return;
             }
             case "do": { p++; scopedBlock(); expect("end", t); return; }
@@ -2165,7 +2165,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
                 parseExprList();
                 expect("do");
                 loopBody(loop, () => names.forEach(n => declare(n.v)));
-              } else fail("'=' atau 'in' diharapkan");
+              } else fail("'=' or 'in' expected");
               expect("end", t);
               return;
             }
@@ -2179,7 +2179,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
               const cond = parseExpr();
               closeScope();
               fs().loops.pop();
-              if (cond.falsy && !loop.exit) add("error", t.line, t.col, "loop tak berujung tanpa 'break'/'return'; melewati batas ±30.000 instruksi dan aplikasi dihentikan");
+              if (cond.falsy && !loop.exit) add("error", t.line, t.col, "endless loop without 'break'/'return'; it exceeds the ±30,000 instruction limit and the app is stopped");
               return;
             }
             case "function": {
@@ -2218,7 +2218,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
                 let attrib = null;
                 if (accept("<")) {
                   const a = expectName();
-                  if (a.v !== "const" && a.v !== "close") throw new LuaSyntaxError(`atribut tidak dikenal '${a.v}'`, a.line, a.col);
+                  if (a.v !== "const" && a.v !== "close") throw new LuaSyntaxError(`unknown attribute '${a.v}'`, a.line, a.col);
                   attrib = a.v;
                   expect(">");
                 }
@@ -2255,7 +2255,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           expect("=");
           const vals = parseExprList();
           targets.forEach(x => {
-            if (x.kind !== "name" && x.kind !== "index") throw new LuaSyntaxError("target penugasan tidak valid", x.line || t.line, x.col || t.col);
+            if (x.kind !== "name" && x.kind !== "index") throw new LuaSyntaxError("invalid assignment target", x.line || t.line, x.col || t.col);
             assignTarget(x);
           });
           if (targets.length === 1 && vals.length === 1 && vals[0].kind === "func" && targets[0].kind === "name" && !targets[0].local)
@@ -2281,20 +2281,20 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       if (!globalAssigned.has("draw") && !usesNavPage) {
         const l = localCb.draw;
         if (l) add("error", l.line, l.col, "draw() didefinisikan sebagai local; firmware mencari fungsi global — hapus 'local'");
-        else add("error", 1, 1, "Program wajib mendefinisikan fungsi global draw() (function draw() ... end) ATAU mendaftarkan laman dengan nav.page(nama, { draw = ... })");
+        else add("error", 1, 1, "The program must define a global draw() function (function draw() ... end) OR register a page with nav.page(name, { draw = ... })");
       }
       for (const name of Object.keys(CALLBACKS)) {
         if (name !== "draw" && localCb[name] && !globalAssigned.has(name))
-          add("warning", localCb[name].line, localCb[name].col, `${name} didefinisikan sebagai local; firmware hanya memanggil callback global`);
+          add("warning", localCb[name].line, localCb[name].col, `${name} is defined as local; firmware only calls global callbacks`);
       }
       for (const name of Object.keys(cbDefs)) {
         const d = cbDefs[name];
         if (has(CALLBACKS, name)) {
           const exp = CALLBACKS[name];
           if (!d.vararg && d.params > exp.length)
-            add("warning", d.line, d.col, `${name}(${exp.join(", ")}) hanya menerima ${exp.length} argumen; parameter lain selalu nil`);
+            add("warning", d.line, d.col, `${name}(${exp.join(', ')}) accepts only ${exp.length} arguments; other parameters are always nil`);
         } else if (/^on_/.test(name)) {
-          add("warning", d.line, d.col, `'${name}' bukan callback yang dikenal firmware (on_touch, on_sw, on_swipe, on_encoder, on_text, on_pointer, on_resize, on_back) dan tidak akan dipanggil; callback per laman ditulis di dalam tabel nav.page`);
+          add("warning", d.line, d.col, `'${name}' is not a callback known to firmware (on_touch, on_sw, on_swipe, on_encoder, on_text, on_pointer, on_resize, on_back) and will not be called; per-page callbacks go inside the nav.page table`);
         }
       }
       const seen = new Set();
@@ -2302,11 +2302,11 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         if (globalAssigned.has(r.name) || seen.has(r.name)) continue;
         if (FORBIDDEN.has(r.name)) {
           seen.add(r.name);
-          add("error", r.line, r.col, `'${r.name}' tidak tersedia di sandbox VynWatch (dibuang firmware: load, loadfile, dofile, collectgarbage, print, warn, rawset, setmetatable, getmetatable; io, os, package, coroutine, debug tidak dibuka)`);
+          add("error", r.line, r.col, `'${r.name}' is not available in the VynWatch sandbox (removed by firmware: load, loadfile, dofile, collectgarbage, print, warn, rawset, setmetatable, getmetatable; io, os, package, coroutine, debug are not opened)`);
         } else if (!KNOWN.has(r.name)) {
           seen.add(r.name);
           const h = HINTS[r.name];
-          add("warning", r.line, r.col, `variabel global '${r.name}' tidak pernah diberi nilai (selalu nil)${h ? " — " + h : ""}`);
+          add("warning", r.line, r.col, `global variable '${r.name}' is never assigned (always nil)${h ? ' — ' + h : ''}`);
         }
       }
       diags.push(...permDiags(src, toks));
@@ -2318,23 +2318,23 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   })();
 
   function checkLua(code) {
-    if (!code.trim()) return { ok: false, msg: "Lua program kosong.", diags: [] };
+    if (!code.trim()) return { ok: false, msg: "Lua program is empty.", diags: [] };
     const bytes = new TextEncoder().encode(code).length;
     if (bytes > 65536) return { ok: false, msg: `Ukuran ${bytes} B melebihi batas 65536 B (64 KiB).`, diags: [] };
     let diags;
     try { diags = LuaCheck.analyze(code).diags; }
-    catch (e) { return { ok: false, msg: `Verifikator gagal memproses kode: ${e && e.message ? e.message : e}`, diags: [] }; }
+    catch (e) { return { ok: false, msg: `Verifier failed to process the code: ${e && e.message ? e.message : e}`, diags: [] }; }
     const first = diags.find(d => d.sev === "error");
-    if (first) return { ok: false, msg: `Baris ${first.line}, kolom ${first.col}: ${first.msg}`, first, diags };
+    if (first) return { ok: false, msg: `Line ${first.line}, column ${first.col}: ${first.msg}`, first, diags };
     const w = diags.length;
-    return { ok: true, msg: `Verifikasi Lua lulus (${bytes} B dari 65536 B)${w ? `, ${w} peringatan` : ""}.`, diags };
+    return { ok: true, msg: `Lua check passed (${bytes} B dari 65536 B)${w ? `, ${w} warning(s)` : ""}.`, diags };
   }
 
   function checkThumb(raw) {
     const t = raw.replace(/\s+/g, "").toUpperCase();
     const bad = [...new Set(t.replace(/[0-9A-F]/g, "").split(""))];
-    if (!t) return { ok: false, msg: "Thumbnail kosong (butuh 64 digit hex)." };
-    if (bad.length) return { ok: false, msg: `Karakter tidak valid: ${bad.join(" ")} (hanya 0-9 dan A-F).` };
+    if (!t) return { ok: false, msg: "Thumbnail is empty (64 hex digits required)." };
+    if (bad.length) return { ok: false, msg: `Invalid characters: ${bad.join(" ")} (hanya 0-9 dan A-F).` };
     if (t.length !== 64) return { ok: false, msg: `Panjang ${t.length} digit, harus tepat 64 digit.` };
     return { ok: true, msg: "Thumbnail 16×16 valid (64 digit hex).", value: t };
   }
@@ -2362,18 +2362,18 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     const lua = checkLua(editor.getRaw());
     if (lua.ok) { const total = new TextEncoder().encode(code).length; if (total > 65536) { lua.ok = false; lua.msg = `Ukuran ${total} B (termasuk ikon berwarna ±330 B) melebihi batas 65536 B.`; } }
     const checks = [
-      { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: huruf, angka, _ atau -, maksimum 24 karakter." : "Unique ID wajib diisi.", good: "ID valid." },
-      { ok: ["app", "game"].includes(v.type), msg: "Tipe tidak valid.", good: "Tipe valid." },
-      { ok: !!v.name && v.name.length <= 32, msg: "Nama wajib diisi (maksimum 32 karakter).", good: "Nama valid." },
-      { ok: !!v.version && v.version.length <= 12, msg: "Versi wajib diisi (maksimum 12 karakter).", good: "Versi valid." },
-      { ok: !!v.description && v.description.length <= 120, msg: "Deskripsi wajib diisi (maksimum 120 karakter).", good: "Deskripsi valid." },
+      { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: letters, digits, _ or -, at most 24 characters." : "Unique ID is required.", good: "Valid ID." },
+      { ok: ["app", "game"].includes(v.type), msg: "Invalid type.", good: "Valid type." },
+      { ok: !!v.name && v.name.length <= 32, msg: "Name is required (max 32 characters).", good: "Valid name." },
+      { ok: !!v.version && v.version.length <= 12, msg: "Version is required (max 12 characters).", good: "Valid version." },
+      { ok: !!v.description && v.description.length <= 120, msg: "Description is required (max 120 characters).", good: "Valid description." },
       { ok: th.ok, msg: th.msg, good: th.msg },
       { ok: lua.ok, msg: lua.msg, good: lua.msg }
     ];
     drawThumb(th.ok ? th.value : null);
     editor.session.setAnnotations((lua.diags || []).map(d => ({ row: d.line - 1, column: d.col - 1, text: d.msg, type: d.sev })));
     const extra = (lua.diags || []).filter(d => d !== lua.first).slice(0, 15).map(d =>
-      `<li class="${d.sev === "error" ? "bad" : "warn"}">${d.sev === "error" ? "✗" : "⚠"} Baris ${d.line}, kolom ${d.col}: ${esc(d.msg)}</li>`).join("");
+      `<li class="${d.sev === "error" ? "bad" : "warn"}">${d.sev === "error" ? "✗" : "⚠"} Line ${d.line}, column ${d.col}: ${esc(d.msg)}</li>`).join("");
     $("checks").innerHTML = checks.filter((c, i) => !c.ok || i === 6).map(c => `<li class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"} ${esc(c.ok ? c.good : c.msg)}</li>`).join("") + extra;
     const ok = checks.every(c => c.ok);
     $("upload").disabled = !ok || busy;
@@ -2392,7 +2392,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   const permBox = document.createElement("div");
   permBox.setAttribute("role", "status"); permBox.style.cssText = "margin:8px 0;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere";
   const permBtn = document.createElement("button");
-  permBtn.type = "button"; permBtn.className = "vbtn"; permBtn.textContent = "Periksa izin dengan AI";
+  permBtn.type = "button"; permBtn.className = "vbtn"; permBtn.textContent = "Check permissions with AI";
   $("checks").after(permBtn, permBox);
   editor.session.on("change", () => { permBox.textContent = ""; });
 
@@ -2405,26 +2405,26 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       permBox.appendChild(d);
     };
     const color = { pass: "#3fbf7f", warning: "#e0a92e", error: "#ef5b5b" }[r.status];
-    line(`Verifikasi izin AI: ${r.status.toUpperCase()}`, color);
+    line(`AI permission check: ${r.status.toUpperCase()}`, color);
     for (const f of r.findings || []) {
       line(`\n${f.permission}: ${f.reason}`);
       for (const e of f.evidence) line(`${e.file}:${e.line} ${e.description}`, "", e.line);
-      if (f.suggestion) line(`Saran: ${f.suggestion}`);
+      if (f.suggestion) line(`Suggestion: ${f.suggestion}`);
     }
   }
-  const permUnsure = reason => ({ status: "warning", findings: [{ permission: "-", reason, evidence: [], suggestion: "Coba periksa ulang." }] });
+  const permUnsure = reason => ({ status: "warning", findings: [{ permission: "-", reason, evidence: [], suggestion: "Please check again." }] });
 
   // Terima hanya keluaran yang sesuai skema dan buktinya menunjuk baris yang benar-benar ada
   function permParse(text, ids, total) {
-    let o; try { o = JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, "")); } catch { return permUnsure("Respons AI bukan JSON valid."); }
-    if (!o || !["pass", "warning", "error"].includes(o.status)) return permUnsure("Respons AI tidak mengikuti skema verifikator.");
+    let o; try { o = JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, "")); } catch { return permUnsure("AI response is not valid JSON."); }
+    if (!o || !["pass", "warning", "error"].includes(o.status)) return permUnsure("AI response does not follow the verifier schema.");
     if (o.status === "pass") return { status: "pass" };
     const findings = (Array.isArray(o.findings) ? o.findings : []).map(f => ({
       permission: String(f?.permission || ""), reason: String(f?.reason || "").trim(), suggestion: String(f?.suggestion || ""),
       evidence: (Array.isArray(f?.evidence) ? f.evidence : []).filter(e => e && e.file === "main.lua" && Number.isInteger(e.line) && e.line >= 1 && e.line <= total)
         .map(e => ({ file: e.file, line: e.line, description: String(e.description || "") }))
     })).filter(f => ids.includes(f.permission) && f.reason && f.evidence.length);
-    return findings.length ? { status: o.status, findings } : permUnsure(`AI melaporkan ${o.status}, tetapi tanpa bukti yang bisa ditelusuri.`);
+    return findings.length ? { status: o.status, findings } : permUnsure(`AI reported ${o.status} without traceable evidence.`);
   }
 
   async function permVerify(record) {
@@ -2432,12 +2432,12 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     if (!declared.length) { const r = { status: "pass" }; permShow(r); return r; }
     const provider = $("agProv").value, key = provider + JSON.stringify(record);
     if (permCache && permCache.key === key) { permShow(permCache.r); return permCache.r; }
-    permBusy = true; permBtn.disabled = true; permBox.textContent = "AI sedang memeriksa izin…";
+    permBusy = true; permBtn.disabled = true; permBox.textContent = "AI is checking permissions…";
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90000);
     let r;
     try {
       const g = await fetch("LUA-PROGRAMMING-GUIDE.md", { signal: ctl.signal });
-      if (!g.ok) throw new Error("LUA-PROGRAMMING-GUIDE.md tidak bisa dimuat");
+      if (!g.ok) throw new Error("LUA-PROGRAMMING-GUIDE.md could not be loaded");
       const { code, ...meta } = record, lines = src.split("\n");
       const input = JSON.stringify({
         record_json: meta,
@@ -2447,17 +2447,17 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       r = permParse(await window.vynAgentVerify(await g.text(), input, ctl.signal), declared.map(p => p.id), lines.length);
       if (!(r.findings || []).some(f => f.permission === "-")) permCache = { key, r };
     } catch (e) {
-      r = permUnsure("Verifikasi AI tidak bisa dijalankan: " + (ctl.signal.aborted ? "waktu habis" : e.message));
+      r = permUnsure("AI verification could not run: " + (ctl.signal.aborted ? "timed out" : e.message));
     } finally { clearTimeout(timer); permBusy = false; permBtn.disabled = false; }
     permShow(r); return r;
   }
   permBtn.addEventListener("click", async () => {
     if (permBusy) return;
     const { ok, record } = validate();
-    if (!ok) { permBox.textContent = "Selesaikan dulu kesalahan verifikasi tahap 1."; return; }
+    if (!ok) { permBox.textContent = "Fix the stage 1 errors first."; return; }
     const sent = editor.getRaw();
     await permVerify(record);
-    if (editor.getRaw() !== sent) permBox.textContent = "Kode berubah saat diperiksa. Periksa ulang.";
+    if (editor.getRaw() !== sent) permBox.textContent = "Code changed during the check. Check again.";
   });
 
   // ===== Import ZIP (opsional) =====
@@ -2529,7 +2529,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   // ===== Download ZIP package (app/game): format sama dengan impor =====
   $("aZip").addEventListener("click", async () => {
     const { ok, record, errors } = validate();
-    if (!ok) { status("Verifikasi gagal:\n• " + errors.join("\n• "), true); return; }
+    if (!ok) { status("Verification failed:\n• " + errors.join("\n• "), true); return; }
     const zip = new JSZip();
     zip.file("record.json", JSON.stringify(record, null, 2) + "\n");
     zip.file("thumbnail.hex", record.thumbnail + "\n");
@@ -2546,7 +2546,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   $("form").addEventListener("submit", async event => {
     event.preventDefault();
     const { ok, record, errors } = validate();
-    if (!ok) { status("Verifikasi gagal:\n• " + errors.join("\n• "), true); return; }
+    if (!ok) { status("Verification failed:\n• " + errors.join("\n• "), true); return; }
     busy = true;
     $("upload").disabled = true;
     try {
@@ -2562,7 +2562,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         if (!confirmed) return;
         if (String(existing.version || "") === record.version) {
           window.mgToast(`Versi "${record.version}" sama dengan versi yang sudah ada. Naikkan versi dulu; isi pekerjaanmu tetap tersimpan.`, "bad", 7000);
-          status("Versi belum berubah.", true);
+          status("Version has not changed.", true);
           return;
         }
       } else if (idMatch || nameMatch) {
@@ -2575,26 +2575,26 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         alert(`Unique ID atau nama aplikasi/game cocok sebagian dengan data RTDB. Mungkin yang Anda maksud:\n\n${suggestions}\n\nTidak ada data yang diunggah. Periksa kembali nama dan Unique ID.`);
         return;
       }
-      if (permBusy) { status("Verifikasi izin masih berjalan.", true); return; }
-      status("Tahap 2: memeriksa izin dengan AI…");
+      if (permBusy) { status("Permission check is still running.", true); return; }
+      status("Stage 2: checking permissions with AI…");
       const perm = await permVerify(record);
-      if (JSON.stringify(validate().record) !== JSON.stringify(record)) { status("Isi berubah saat diperiksa. Unggah ulang.", true); return; }
-      if (perm.status === "error") { status("Verifikasi izin AI gagal (ERROR). Lihat temuan, lalu perbaiki.", true); return; }
-      if (perm.status === "warning" && !(await confirmClear("Verifikasi izin AI menghasilkan WARNING:\n" + perm.findings.map(f => `- ${f.permission}: ${f.reason}`).join("\n"), "Batal", "Tetap unggah", "Unggah dengan peringatan?"))) { status("Unggah dibatalkan.", true); return; }
-      status("Mengunggah record ke RTDB…");
+      if (JSON.stringify(validate().record) !== JSON.stringify(record)) { status("Content changed during the check. Upload again.", true); return; }
+      if (perm.status === "error") { status("AI permission check gagal (ERROR). Lihat temuan, lalu perbaiki.", true); return; }
+      if (perm.status === "warning" && !(await confirmClear("AI permission check menghasilkan WARNING:\n" + perm.findings.map(f => `- ${f.permission}: ${f.reason}`).join("\n"), "Cancel", "Upload anyway", "Upload with warnings?"))) { status("Upload cancelled.", true); return; }
+      status("Uploading record to RTDB…");
       await set(ref(db, `apps/${record.id}`), record);
-      status(`Berhasil mengunggah /apps/${record.id}.`);
-      if (await confirmClear(`"${record.name}" berhasil diunggah ke /apps/${record.id}. Clear workspace sekalian? Pilih "Tidak, simpan dulu" kalau masih mau dikembangkan: semua isian dan kode tetap utuh.`, "Tidak, simpan dulu", "Yes, clear", "Unggah berhasil")) {
+      status(`Uploaded /apps/${record.id}.`);
+      if (await confirmClear(`"${record.name}" berhasil diunggah ke /apps/${record.id}. Clear workspace sekalian? Pilih "No, keep it" kalau masih mau dikembangkan: semua isian dan kode tetap utuh.`, "No, keep it", "Yes, clear", "Unggah berhasil")) {
         $("form").reset();
         $("version").value = "1.0.0";
         $("packageFile").value = "";
         editor.setValue(DEFAULT_CODE, -1);
-        status(`Berhasil mengunggah /apps/${record.id}. Area kerja dibersihkan.`);
+        status(`Uploaded /apps/${record.id}. Workspace cleared.`);
       } else {
-        status(`Berhasil mengunggah /apps/${record.id}. Area kerja dipertahankan.`);
+        status(`Uploaded /apps/${record.id}. Workspace kept.`);
       }
     } catch (error) {
-      status(`Gagal: ${error.message}`, true);
+      status(`Failed: ${error.message}`, true);
     } finally {
       busy = false;
       validate();
@@ -4033,7 +4033,7 @@ function __gc() collect(); collect() end
           say(`🌐 net: ${r.method} ${u.host}${u.pathname.slice(0, 36)} → ${res.status} · ${bytes.length} B${trunc ? " (dipotong max_response)" : ""} · ${Math.round(r.t1 - r.t0)} ms`);
         } catch (e) {
           if (r.dead) return;
-          if (timedOut) { fail(r, "net", "timeout", "Request timed out"); say("🌐 net: waktu habis (timeout).", true); }
+          if (timedOut) { fail(r, "net", "timeout", "Request timed out"); say("🌐 net: timed out (timeout).", true); }
           else { fail(r, "net", "connect", "Network error, CORS block or bad certificate (the browser cannot tell which)"); say("🌐 net: gagal terhubung. Di simulator ini bisa karena CORS (server tidak mengizinkan origin halaman ini); di perangkat CORS tidak berlaku.", true); }
         } finally { clearTimeout(timer); }
       }
@@ -5136,8 +5136,8 @@ end`;
     async function run(answers) {
       const code = editor.getRaw(), c = checkLua(code);
       if (!c.ok) {
-        say("✗ Verifikasi gagal, tidak dijalankan: " + c.msg, true);
-        const m = /akses (\w+) tanpa deklarasi izin/.exec(c.msg);
+        say("✗ Check failed, not run: " + c.msg, true);
+        const m = /(\w+) used without permission declaration/.exec(c.msg);
         if (m) { stop(true); setActive(true); resetInput(); permAsk([{ id: m[1], why: "" }], null, "Undeclared: " + m[1]).then(() => { if (!running && !ask) { setActive(false); idle(); } }); }
         return;
       }
@@ -5313,7 +5313,7 @@ end`;
       const b = $("simRotate"); if (!b) return;
       const lk = lockActive();
       b.disabled = lk;
-      b.title = lk ? `Orientasi dikunci aplikasi (${lockOri === "portrait" ? "potret" : "landscape"}): tombol rotate disembunyikan, sama seperti di perangkat` : "Rotate screen landscape ⇄ potret (sama dengan tombol rotate di bar navigasi)";
+      b.title = lk ? `Orientasi dikunci aplikasi (${lockOri === "portrait" ? "potret" : "landscape"}): tombol rotate disembunyikan, sama seperti di perangkat` : "Rotate screen landscape ⇄ portrait (same as the navigation bar button)";
     }
     function lockTick() {
       if (rotBusy) return;
@@ -5395,7 +5395,7 @@ end`;
       0x02,0x01,0x02,0x04,0x02
     ];
 
-    // Spesifikasi perintah. ps = nama parameter angka (urut); rg[i] = [min, maks, "e"=galat | "w"=peringatan]; text = parameter terakhir berupa teks.
+    // Spesifikasi perintah. ps = nama parameter angka (urut); rg[i] = [min, maks, "e"=galat | "w"=warning(s)]; text = parameter terakhir berupa teks.
     const BIG = 32767;
     const OPS = {
       X: { ps: ["warna"], rg: { 0: [0, 1, "w"] } },
@@ -5943,17 +5943,17 @@ end`;
     const warns = an.diags.filter(d => d.sev === "warning").length;
     const devName = v.name.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 15);
     const checks = [
-      { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: huruf, angka, _ atau -, maksimum 24 karakter." : "Unique ID wajib diisi.", good: "ID valid." },
+      { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: letters, digits, _ or -, at most 24 characters." : "Unique ID is required.", good: "Valid ID." },
       { ok: FACE.TAGS.includes(v.tag), msg: "Kategori tidak valid.", good: "Kategori valid." },
-      { ok: !!v.name && v.name.length <= 32, msg: "Nama wajib diisi (maksimum 32 karakter).", good: "Nama valid." },
-      { ok: !!v.version && v.version.length <= 12, msg: "Versi wajib diisi (maksimum 12 karakter).", good: "Versi valid." },
-      { ok: !!v.description && v.description.length <= 120, msg: "Deskripsi wajib diisi (maksimum 120 karakter).", good: "Deskripsi valid." },
-      { ok: an.ok, msg: first ? `Baris ${first.line}, kolom ${first.col}: ${first.msg}` : "DSL tidak valid.",
-        good: `Verifikasi DSL lulus (${an.count} dari ${FACE.LIMIT.ops} perintah, ${an.bytes} B dari ${FACE.LIMIT.bytes} B)${warns ? `, ${warns} peringatan` : ""}.` }
+      { ok: !!v.name && v.name.length <= 32, msg: "Name is required (max 32 characters).", good: "Valid name." },
+      { ok: !!v.version && v.version.length <= 12, msg: "Version is required (max 12 characters).", good: "Valid version." },
+      { ok: !!v.description && v.description.length <= 120, msg: "Description is required (max 120 characters).", good: "Valid description." },
+      { ok: an.ok, msg: first ? `Line ${first.line}, column ${first.col}: ${first.msg}` : "DSL tidak valid.",
+        good: `Verifikasi DSL lulus (${an.count} dari ${FACE.LIMIT.ops} perintah, ${an.bytes} B dari ${FACE.LIMIT.bytes} B)${warns ? `, ${warns} warning(s)` : ""}.` }
     ];
     fEditor.session.setAnnotations(an.diags.map(d => ({ row: d.line - 1, column: d.col - 1, text: d.msg, type: d.sev })));
     const extra = an.diags.filter(d => d !== first).slice(0, 15).map(d =>
-      `<li class="${d.sev === "error" ? "bad" : "warn"}">${d.sev === "error" ? "✗" : "⚠"} Baris ${d.line}, kolom ${d.col}: ${esc(d.msg)}</li>`).join("");
+      `<li class="${d.sev === "error" ? "bad" : "warn"}">${d.sev === "error" ? "✗" : "⚠"} Line ${d.line}, column ${d.col}: ${esc(d.msg)}</li>`).join("");
     const nameNote = v.name && devName !== v.name ? `<li class="warn">⚠ Di jam nama dikirim sebagai "${esc(devName)}" (hanya huruf/angka/spasi, maks 15 karakter).</li>` : "";
     $("fChecks").innerHTML = checks.filter((c, i) => !c.ok || i === 5).map(c => `<li class="${c.ok ? "ok" : "bad"}">${c.ok ? "✓" : "✗"} ${esc(c.ok ? c.good : c.msg)}</li>`).join("") + nameNote + extra;
     $("fCanon").value = an.canon;
@@ -6053,7 +6053,7 @@ end`;
   });
   $("fZip").addEventListener("click", async () => {
     const { ok, record, errors } = fValidate();
-    if (!ok) { fStatus("Verifikasi gagal:\n• " + errors.join("\n• "), true); return; }
+    if (!ok) { fStatus("Verification failed:\n• " + errors.join("\n• "), true); return; }
     const zip = new JSZip();
     zip.file("record.json", JSON.stringify(record, null, 2) + "\n");
     zip.file("face.dsl", fEditor.getValue().replace(/\r\n?/g, "\n").replace(/\n+$/, "") + "\n");
@@ -6069,7 +6069,7 @@ end`;
   $("fForm").addEventListener("submit", async event => {
     event.preventDefault();
     const { ok, record, errors } = fValidate();
-    if (!ok) { fStatus("Verifikasi gagal:\n• " + errors.join("\n• "), true); return; }
+    if (!ok) { fStatus("Verification failed:\n• " + errors.join("\n• "), true); return; }
     fBusy = true; $("fUpload").disabled = true;
     try {
       const idMatch = Object.prototype.hasOwnProperty.call(facesData, record.id) ? [record.id, facesData[record.id]] : null;
@@ -6081,7 +6081,7 @@ end`;
         if (!confirmed) return;
         if (String(existing.version || "") === record.version) {
           window.mgToast(`Versi "${record.version}" sama dengan versi yang sudah ada. Naikkan versi dulu; isi pekerjaanmu tetap tersimpan.`, "bad", 7000);
-          fStatus("Versi belum berubah.", true);
+          fStatus("Version has not changed.", true);
           return;
         }
       } else if (idMatch || nameMatch) {
@@ -6092,20 +6092,20 @@ end`;
         alert(`Unique ID atau nama watch face cocok sebagian dengan data RTDB. Mungkin yang Anda maksud:\n\n${suggestions}\n\nTidak ada data yang diunggah. Periksa kembali nama dan Unique ID.`);
         return;
       }
-      fStatus("Mengunggah record ke RTDB…");
+      fStatus("Uploading record to RTDB…");
       await set(ref(db, `watchfaces/${record.id}`), record);
-      fStatus(`Berhasil mengunggah /watchfaces/${record.id}.`);
-      if (await confirmClear(`Watch face "${record.name}" berhasil diunggah ke /watchfaces/${record.id}. Clear workspace sekalian? Pilih "Tidak, simpan dulu" kalau masih mau dikembangkan: semua isian dan DSL tetap utuh.`, "Tidak, simpan dulu", "Yes, clear", "Unggah berhasil")) {
+      fStatus(`Uploaded /watchfaces/${record.id}.`);
+      if (await confirmClear(`Watch face "${record.name}" berhasil diunggah ke /watchfaces/${record.id}. Clear workspace sekalian? Pilih "No, keep it" kalau masih mau dikembangkan: semua isian dan DSL tetap utuh.`, "No, keep it", "Yes, clear", "Unggah berhasil")) {
         $("fForm").reset();
         $("fVersion").value = "1.0.0";
         $("fPackage").value = "";
         fEditor.setValue(FACE_DEFAULT, -1);
-        fStatus(`Berhasil mengunggah /watchfaces/${record.id}. Area kerja dibersihkan.`);
+        fStatus(`Uploaded /watchfaces/${record.id}. Workspace cleared.`);
       } else {
-        fStatus(`Berhasil mengunggah /watchfaces/${record.id}. Area kerja dipertahankan.`);
+        fStatus(`Uploaded /watchfaces/${record.id}. Workspace kept.`);
       }
     } catch (error) {
-      fStatus(`Gagal: ${error.message}`, true);
+      fStatus(`Failed: ${error.message}`, true);
     } finally {
       fBusy = false;
       fValidate();
@@ -6662,7 +6662,7 @@ end`;
   (() => {
     const AGENT_URL = "/api/agent", GUIDES = { app: "LUA-PROGRAMMING-GUIDE.md", face: "WATCHFACE-DSL-GUIDE.md" }, MAXFIX = 2;
     const LABEL = { app: "Aplikasi/Game (Lua)", face: "Watch Face (DSL)" };
-    const HINT = { app: "Tulis permintaan…", face: "Tulis permintaan…" };
+    const HINT = { app: "Type a request…", face: "Type a request…" };
     const saved = Draft.loadChat(), hist = saved.hist, view = saved.view, inDraft = saved.input, guides = {};
     const persist = () => Draft.saveChat({ hist, view, input: inDraft });
     let busy = false, ctl = null;
@@ -6685,7 +6685,7 @@ end`;
     function render() {
       const m = mode(); $("agMode").textContent = LABEL[m]; $("agIn").placeholder = HINT[m]; $("agIn").value = inDraft[m] || "";
       log.innerHTML = ""; view[m].forEach(paint);
-      if (!view[m].length) paint({ cls: "ai", text: "Apa yang ingin dibuat?" });
+      if (!view[m].length) paint({ cls: "ai", text: "What would you like to create?" });
     }
 
     function problems(m, o) {
@@ -6790,7 +6790,7 @@ end`;
       addView(m, "user", text);
       try {
         if (!guides[m]) {
-          $("agState").textContent = "Memuat panduan…";
+          $("agState").textContent = "Loading guide…";
           const r = await fetch(GUIDES[m], { signal: sig });
           if (!r.ok) throw new Error(`${GUIDES[m]} tidak ditemukan (HTTP ${r.status}). Letakkan di folder yang sama dengan halaman ini.`);
           guides[m] = await r.text();
@@ -6798,7 +6798,7 @@ end`;
         const cur = (m === "face" ? fEditor.getValue() : editor.getRaw()).slice(0, 16000);
         const msgs = [...hist[m].slice(-8), { role: "user", text: `${text}\n\n[Current editor content]\n${cur}` }];
         for (let n = 0; ; n++) {
-          $("agState").textContent = n ? `Perbaikan ${n}/${MAXFIX}…` : "AI bekerja…";
+          $("agState").textContent = n ? `Perbaikan ${n}/${MAXFIX}…` : "AI is working…";
           const P = progress(m, n ? `Perbaikan otomatis ${n}/${MAXFIX}` : "Membuat paket");
           let raw, o;
           try { raw = await call(m, msgs, P.feed, sig); o = JSON.parse(raw); }
@@ -6820,7 +6820,7 @@ end`;
         }
       } catch (e) { if (e.name !== "AbortError" && !sig.aborted) addView(m, "err", "Gagal: " + e.message); }
       finally { const stopped = sig.aborted; ctl = null; setBusy(false); $("agState").textContent = "";
-        if (stopped) { addView(m, "ai", "Respons dihentikan. Pesanmu dikembalikan ke kolom input."); if (!$("agIn").value) { $("agIn").value = text; inDraft[m] = text; persist(); } }
+        if (stopped) { addView(m, "ai", "Response stopped. Your message is back in the input."); if (!$("agIn").value) { $("agIn").value = text; inDraft[m] = text; persist(); } }
         if (!matchMedia("(pointer:coarse)").matches || document.activeElement === document.body) $("agIn").focus({ preventScroll: true }); }
     }
 
@@ -6840,7 +6840,7 @@ end`;
       }, 280);
     }
     $("agSend").addEventListener("mousedown", e => e.preventDefault());
-    openB.addEventListener("click", openAg); $("agClose").addEventListener("click", closeAg); $("agSend").addEventListener("click", () => { if (busy) { $("agState").textContent = "Menghentikan…"; ctl?.abort(); } else send(); });
+    openB.addEventListener("click", openAg); $("agClose").addEventListener("click", closeAg); $("agSend").addEventListener("click", () => { if (busy) { $("agState").textContent = "Stopping…"; ctl?.abort(); } else send(); });
     $("agReset").addEventListener("click", () => { if (busy) return; const m = mode(); hist[m] = []; view[m] = []; persist(); render(); });
     $("agIn").addEventListener("input", () => { inDraft[mode()] = $("agIn").value; persist(); });
     $("agIn").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
