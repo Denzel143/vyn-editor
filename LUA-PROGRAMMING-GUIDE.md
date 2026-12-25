@@ -22,52 +22,62 @@ Isi identitas di `record.json` dengan ID unik (maksimum 24 karakter; huruf, angk
   "type": "game",
   "version": "1.0.0",
   "thumbnail": "00000000000000001FF81FF818181818181818181FF81FF80000000000000000",
+  "icon": "0000FFE0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111111111111111111111111111111111111111111111111111111111111111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
   "description": "Mini-game skor untuk VynWatch.",
-  "code": "function draw()\n  screen.text(4, 18, app.name)\nend"
+  "code": "permissions({})\n\nfunction draw()\n  screen.text(4, 18, app.name)\nend"
 }
 ```
 
-`thumbnail.hex` adalah tepat 64 digit hexadecimal (32 byte untuk gambar 16×16, MSB-first per baris). Gambar ini 1-bit (siluet) dan dipakai sebagai cadangan; ikon yang tampil berwarna di jam disimpan terpisah sebagai [ikon berwarna](#ikon-berwarna-aplikasi-dan-game) di baris pertama `main.lua`. `main.lua` berisi source Lua 5.4 dan maksimal 64 KiB UTF-8; program wajib mendefinisikan `draw()`. Saat mengedit program atau ikon, perbarui juga field `code` atau `thumbnail` di `record.json` agar isinya sesuai dengan file terkait. Contoh paket kerja yang dapat dijadikan titik awal berada di folder [app-store-examples/](./app-store-examples/).
+`record.json` juga wajib berisi `icon` ([ikon berwarna](#ikon-berwarna-aplikasi-dan-game)). `thumbnail.hex` adalah tepat 64 digit hex (16×16, 1-bit, MSB-first), yaitu siluet ikon. `main.lua` berisi source Lua 5.4 maksimal 64 KiB UTF-8; diawali `permissions({...})` dan mendefinisikan `draw()` atau laman `nav.page`. Saat mengedit program atau thumbnail, perbarui juga field `code` atau `thumbnail` di `record.json`. Lihat [kriteria paket](#kriteria-paket-wajib-sejak-firmware-25000).
 
 Buat arsip ZIP dari **isi folder** tersebut sehingga ketiga file berada di root ZIP, bukan terbungkus satu folder tambahan. Nama ZIP dapat menggunakan ID, misalnya `game_tap_snake_01.zip`. Di [app-store-admin.html](./app-store-admin.html), pilih ZIP tersebut; halaman akan memparse `record.json`, `thumbnail.hex`, dan `main.lua`, lalu mengisi kolom ID, nama, tipe, versi, deskripsi, thumbnail, dan program. Periksa atau edit kolom yang terisi, kemudian gunakan satu tombol **Unggah ke Firebase RTDB** untuk mengirim record ke `/apps/{id}`.
 
 RTDB menyimpan record JSON dengan source di `code`; ia tidak menyimpan file ZIP biner. Creator memparse ZIP di browser dan mengunggah record hasil parse agar aplikasi Native yang sudah ada tetap dapat membaca katalog. ZIP tetap dapat disimpan atau dibagikan terpisah sebagai arsip proyek.
 
+## Kriteria paket (wajib sejak firmware 25.0.0)
+
+Paket yang tidak memenuhi **semua** kriteria berikut diblokir: ditolak saat instal, dan aplikasi lama yang sudah terpasang tidak dijalankan sampai developer mengirim pembaruan. Data aplikasi tidak dihapus. Tidak ada mode kompatibilitas.
+
+1. `record.json` punya field `icon` berisi ikon berwarna (320 digit hex).
+2. Pernyataan pertama `main.lua` adalah `permissions({...})`, juga bila tidak butuh izin (`permissions({})`).
+3. Semua data yang diakses sudah dideklarasikan.
+4. Tidak ada baris `--@icon` atau `--@permission` di komentar kepala.
+
 ## Ikon berwarna (aplikasi dan game)
 
-Ikon aplikasi dan game di layar LCD jam dapat berwarna: 16×16 piksel dengan palet 16 warna. Ikon berwarna **tidak** memakai field baru; ia disimpan sebagai baris komentar pertama di `main.lua`, sehingga ikut terkirim bersama program tanpa perubahan pada aplikasi Android dan format katalog RTDB:
+Ikon berukuran 16×16 piksel dengan palet 16 warna, disimpan **hanya** di field `icon` pada `record.json`, bukan di `main.lua`:
 
-```lua
---@icon <320 digit hex>
-function draw()
-  ...
-end
+```json
+"icon": "<320 digit hex>"
 ```
-
-Format 320 digit hex (huruf besar atau kecil):
 
 | Bagian | Panjang | Isi |
 | --- | --- | --- |
-| Palet | 64 digit | 16 entri × 4 digit, masing-masing warna RGB565. Entri 0 diabaikan (selalu transparan) |
-| Piksel | 256 digit | 1 digit per piksel (indeks palet 0-F), 16 baris × 16 kolom, kiri ke kanan, atas ke bawah |
+| Palet | 64 digit | 16 entri × 4 digit RGB565. Entri 0 selalu transparan |
+| Piksel | 256 digit | 1 digit per piksel (indeks palet 0-F), kiri ke kanan, atas ke bawah |
 
-Aturan:
+Minimal satu piksel tidak transparan. Warna RGB565: `((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)`. Cara termudah: gambar dengan kuas piksel di [app-store-admin.html](./app-store-admin.html); field `icon` dan `thumbnail` (siluet, tetap 64 digit) terisi otomatis.
 
-- Baris `--@icon` harus berada di **baris pertama** file dan diikuti persis 320 digit hex. Bila tidak valid atau tidak ada, jam memakai thumbnail 1-bit (`thumbnail.hex`): putih di atas tile berwarna.
-- Ikon berwarna dihitung dalam batas 64 KiB program (±330 byte).
-- Piksel berindeks 0 transparan. Pada ikon berwarna, tile ditampilkan dengan latar gelap supaya warna terlihat; pada ikon 1-bit, tile berwarna otomatis.
-- `thumbnail.hex` tetap wajib 64 digit. Editor di [app-store-admin.html](./app-store-admin.html) mengisinya otomatis dengan siluet ikon berwarna (piksel berindeks selain 0 = menyala), jadi tidak perlu diisi manual.
+Memindahkan aplikasi lama: muat ZIP atau record lama di creator (ikon lama otomatis masuk ke kuas), hapus baris `--@icon` dan `--@permission`, tambahkan `permissions({...})`, naikkan versi, lalu unggah.
 
-Cara membuat paling mudah: buka bagian **Gambar ikon berwarna dengan kuas piksel** di creator. Pilih warna dari palet, gambar di kanvas 16×16 (tersedia ember, cermin, urungkan, dan impor dari gambar yang dikuantisasi ke 15 warna). Baris `--@icon` ditambahkan otomatis saat membuat paket ZIP atau mengunggah ke RTDB dan disembunyikan dari editor kode; saat ZIP atau record dimuat kembali, baris itu dibaca lagi ke kuas. Bila menulis manual di `main.lua`, hasil encoding RGB565 adalah `((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)`, ditulis 4 digit hex.
+### Pengiriman ikon (untuk pengembang Native)
 
-## Izin aplikasi (wajib untuk akses data)
+Jam menerima ikon lewat salah satu jalur ini. Tanpa ikon, instalasi diblokir.
 
-Mulai firmware 24.0.0, aplikasi yang memakai mikrofon, speech-to-text, atau internet **wajib** mendeklarasikan izin beserta alasan singkatnya. Deklarasi ditulis sebagai komentar di kepala program (boleh sesudah `--@icon`), sebelum baris kode pertama:
+- Katalog: kolom ke-8 (dipisah TAB) berisi `record.icon`.
+- Header unduhan: kolom ke-7 opsional, `id, name, type, version, thumbnail, panjang, icon`. Bila ada, ini yang dipakai.
+- Upload BLE: sesudah `A|B` dijawab OK dan sebelum `A|E`, kirim `A|I|<id>|0|<160 hex pertama>` lalu `A|I|<id>|1|<160 hex terakhir>`. Tunggu jawaban OK tiap potong. Paket tidak sah dijawab `ERR|format` pada `E`.
+
+## Izin aplikasi (deklarasi wajib)
+
+Izin dideklarasikan dengan fungsi `permissions` sebagai **pernyataan pertama** program (hanya komentar biasa yang boleh di atasnya):
 
 ```lua
---@permission mic "Merekam suara untuk pesan"
---@permission speech "Mengubah rekaman menjadi teks"
---@permission internet "Mengirim pesan ke server"
+permissions({
+  mic      = "Merekam suara untuk pesan",
+  speech   = "Mengubah rekaman menjadi teks",
+  internet = "Mengirim pesan ke server",
+})
 ```
 
 | Izin | Wajib bila kode memakai |
@@ -76,29 +86,35 @@ Mulai firmware 24.0.0, aplikasi yang memakai mikrofon, speech-to-text, atau inte
 | `speech` | `speech.transcribe` |
 | `internet` | `net.request`, `net.get`, `net.post`, `net.put`, `net.patch`, `net.delete`, `net.head` |
 
-Fungsi bantu (`mic.pack`, `mic.unpack`, `mic.state`, `speech.ascii`, `net.urlencode`, `net.base64`, `net.online`, dan sejenisnya) tidak butuh izin. Keyboard virtual bawaan (termasuk tombol mik-nya) milik sistem, jadi juga tidak butuh izin.
+Fungsi bantu (`mic.pack`, `mic.unpack`, `mic.state`, `speech.ascii`, `net.urlencode`, `net.base64`, `net.online`, dan sejenisnya) tidak butuh izin. Keyboard virtual bawaan juga tidak.
 
-Aturan penulisan:
+Aturan penulisan (dibaca statis, tanpa menjalankan program):
 
-- Satu baris per izin: `--@permission <mic|speech|internet> "alasan"`.
-- Alasan wajib ada, maksimum 80 karakter, tanpa tanda kutip ganda di dalamnya. Gunakan ASCII; karakter lain tampil sebagai `?` di layar jam.
-- Urutan baris = urutan izin ditanyakan kepada pengguna.
+- Argumen harus tabel literal. Kunci hanya `mic`, `speech`, `internet`, masing-masing sekali.
+- Alasan berupa teks berkutip `"..."` atau `'...'`: tidak kosong, maksimum 80 byte, tanpa variabel, penggabungan `..`, escape `\`, atau `[[ ]]`. Gunakan ASCII.
+- Nama `permissions` dicadangkan: dipanggil tepat sekali dan tidak boleh dipakai sebagai nama lain (termasuk kunci tabel).
+- Urutan penulisan = urutan izin ditanyakan.
 
 Pemeriksaan di editor:
 
 | Kondisi | Hasil |
 | --- | --- |
+| `permissions` tidak ada atau bukan pernyataan pertama | error |
+| Format lama `--@icon` / `--@permission` | error |
 | Data diakses tanpa deklarasi | error |
-| Deklarasi tanpa alasan | error |
-| Alasan tanpa nama izin, nama tidak dikenal, ganda, atau ditulis sesudah kode | error sintaks |
-| Dideklarasikan dengan alasan tetapi tidak pernah dipakai | peringatan |
+| Alasan kosong, nama tidak dikenal, ganda, atau bukan teks literal | error |
+| Dideklarasikan tetapi tidak pernah dipakai | peringatan |
+
+### Aturan untuk AI verifier
+
+Deklarasi resmi hanyalah isi `permissions({...})`; komentar tidak pernah dianggap deklarasi atau bukti. Nilai apakah setiap alasan sesuai dengan pemakaian data di kode (yang direkam, dikirim, atau ditranskripsi). Kunci di dalam tabel `permissions` bukan pemakaian data.
 
 ### Perilaku saat dijalankan
 
-- **Simulator** menanyakan setiap izin yang dideklarasikan setiap kali program dijalankan, sebelum program dimulai.
-- **Perangkat** menanyakan sekali, saat aplikasi pertama dibuka, lalu menyimpan jawabannya. Pengguna bisa mengubahnya di Settings > Apps > (aplikasi) > Permissions. Mencabut izin menutup aplikasi yang sedang disuspend. Menghapus aplikasi menghapus status izinnya; memperbarui aplikasi mempertahankannya.
-- Menutup kartu konfirmasi dengan Back atau Home membatalkan pembukaan aplikasi tanpa menyimpan jawaban.
-- **Aplikasi lama** yang mengakses data tanpa deklarasi tidak dijalankan sama sekali; perangkat menampilkan laman "App blocked". Aplikasi yang tidak mengakses data berjalan seperti biasa.
+- **Simulator** menanyakan setiap izin yang dideklarasikan setiap kali program dijalankan.
+- **Perangkat** menanyakan sekali saat aplikasi pertama dibuka, lalu menyimpan jawabannya. Pengguna bisa mengubahnya di Settings > Apps > (aplikasi) > Permissions. Menghapus aplikasi menghapus status izinnya; memperbarui mempertahankannya.
+- Menutup kartu konfirmasi dengan Back atau Home membatalkan pembukaan tanpa menyimpan jawaban.
+- Aplikasi yang tidak memenuhi kriteria paket menampilkan laman "App blocked".
 
 ### Saat izin ditolak
 
@@ -115,7 +131,8 @@ Aplikasi tetap berjalan; tangani penolakannya:
 `app.permission("mic" | "speech" | "internet")` mengembalikan `"granted"`, `"denied"`, atau `"undeclared"`.
 
 ```lua
---@permission internet "Mengambil data cuaca"
+permissions({ internet = "Mengambil data dari server" })
+
 local status = "..."
 if app.permission("internet") == "granted" then
   net.get("https://example.com/cuaca", function(res) status = res.ok and "OK" or "Gagal" end)
@@ -135,6 +152,8 @@ Panggilan lewat alias (`local n = net`) tetap diperiksa. Akses yang tidak didekl
 Firmware menjalankan chunk Lua satu kali ketika aplikasi dibuka. Deklarasikan state di tingkat teratas, implementasikan `draw()` untuk menggambar layar, dan tambahkan callback input bila diperlukan. Firmware memanggil `draw()` pada setiap frame aplikasi; callback input dipanggil saat state input berubah atau menerima langkah, dan hasil `net` serta event `speech` dikirim ke callback masing-masing sebelum `draw()` frame berikutnya. Program harus mendefinisikan `draw()` global **atau** mendaftarkan laman lewat `nav.page` (setiap laman punya `draw()` sendiri; lihat [Navigasi dan laman](#navigasi-dan-laman-nav)). Tanpa keduanya, aplikasi gagal dimulai dengan error `script must define draw() or register pages with nav.page()`.
 
 ```lua
+permissions({})
+
 local count = 0
 
 function draw()
@@ -264,6 +283,8 @@ Resource baca + tulis (param opsional; tanpa param = hanya membaca status):
 Contoh:
 
 ```lua
+permissions({ mic = "Membaca suara dari mikrofon" })
+
 function draw()
   local o = vyn.request("motion.orientation")
   if o.ok then
@@ -374,6 +395,8 @@ screen.text("50%", "50%", "OK", screen.rgb(255, 255, 255), 2)                   
 Nama berisi 1-12 karakter (huruf, angka, `_`), maksimal 16 nama bersamaan; nama `screen` dan `prev` dicadangkan. Memberi nama yang sama lagi menimpa elemen sebelumnya.
 
 ```lua
+permissions({})
+
 function draw()
   screen.clear(screen.rgb(10, 12, 24))
 
@@ -419,6 +442,8 @@ Layar bisa diputar antara **landscape (320×192)** dan **potret (240×272)** ole
 `size` boleh angka atau ekspresi; persen dihitung dari sumbu panel itu (lebar layar saat landscape, tinggi area saat potret). `gap` adalah jarak antar area dalam piksel (angka). Fungsi ini mengembalikan `true` bila potret.
 
 ```lua
+permissions({})
+
 -- Permainan dengan area bermain dan panel tombol:
 -- landscape: panel tombol di kanan (30% lebar); potret: panel tombol di bawah (25% tinggi)
 local score = 0
@@ -456,6 +481,8 @@ local half = cw // 2          -- lalu pakai angka piksel biasa
 Pola umum tanpa `screen.split`:
 
 ```lua
+permissions({})
+
 function draw()
   local W, H = screen.width(), screen.height()
   if screen.is_portrait() then
@@ -496,6 +523,8 @@ Fungsi ini pembungkus tipis di atas `vyn.request("display.orientation", { lock =
 Aplikasi boleh mengganti permintaannya kapan saja (mis. menu potret, permainan landscape); tiap perubahan memutar layar dengan animasi. Memanggil `lock_orientation` dengan nilai yang sama berulang kali aman dan tidak memutar ulang.
 
 ```lua
+permissions({})
+
 -- Game vertikal: selalu potret
 screen.lock_orientation("portrait")
 
@@ -637,6 +666,8 @@ Pada `overlay`, ukuran dan posisinya tetap (animasi 120×120 di tengah, angka di
 Tekan SW untuk memulai. Tiga detik pertama ukuran data belum diketahui, sesudahnya diketahui.
 
 ```lua
+permissions({})
+
 local mulai = nil
 
 function on_sw(pressed)
@@ -696,6 +727,8 @@ Jika sentuhan tetap tidak terbaca, aktifkan `TOUCH_DEBUG` di sketch sementara da
 Contoh membaca status saat menggambar:
 
 ```lua
+permissions({})
+
 function draw()
   screen.text(4, 24, input.touch(1) and "PAD 1 DOWN" or "PAD 1 UP")
   screen.text(4, 40, input.sw() and "SW DOWN" or "SW UP")
@@ -731,6 +764,8 @@ Aplikasi yang tidak memakai `on_pointer` maupun `input.pointer()` berperilaku se
 Contoh menggambar titik di bawah jari dan tombol yang bisa ditekan, dengan hit-test memakai posisi relatif:
 
 ```lua
+permissions({})
+
 local px, py, down = 0, 0, false
 local pressed = 0
 
@@ -763,6 +798,8 @@ end
 Polling tanpa callback:
 
 ```lua
+permissions({})
+
 function draw()
   local down, x, y = input.pointer()
   if down then screen.fill_circle(x, y, 5) end
@@ -805,6 +842,8 @@ Sumbu mengikuti layar: **X** = kanan layar, **Y** = atas layar, **Z** = keluar l
 Percepatan termasuk gravitasi: perangkat diam dan tegak menghasilkan sekitar `x=0, y=1, z=0`.
 
 ```lua
+permissions({})
+
 function draw()
   local ax, ay, az = imu.accel()
   local px, py, pz = imu.angle()
@@ -838,6 +877,8 @@ Field tabel `device.time()`:
 | `second` | Detik (0–59). |
 
 ```lua
+permissions({})
+
 local days = {"Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"}
 
 function draw()
@@ -901,6 +942,8 @@ Aturan penting:
 - Selama `mic.read` / `mic.unpack` dipakai dalam loop, ingat batas 30.000 instruksi per callback: proses sampel secukupnya per frame.
 
 ```lua
+permissions({ mic = "Membaca suara dari mikrofon" })
+
 -- Pengukur suara + gelombang: sentuh pad untuk mulai/berhenti.
 local running, peak, wave = false, 0, {}
 local info = "Sentuh untuk mulai"
@@ -966,6 +1009,8 @@ Selama keyboard terbuka, `draw()` dan callback input (`on_touch`, `on_sw`, `on_s
 Karena permintaan dibuka setelah callback selesai, jangan mengandalkan `keyboard.request` di tingkat teratas chunk saat aplikasi pertama kali dimuat; panggil dari `draw()` atau callback input, atau gunakan flag seperti pada contoh.
 
 ```lua
+permissions({})
+
 local name = storage.get("name") or "(kosong)"
 local asked = false
 
@@ -1083,6 +1128,8 @@ Kesalahan **tipe** pada argumen (misalnya `url` bukan string, `timeout` bukan an
 Contoh dengan callback (SW memulai, hasil tampil di layar):
 
 ```lua
+permissions({ internet = "Mengambil data dari server" })
+
 local status = "Tekan SW untuk mengambil data"
 local req = nil
 
@@ -1115,6 +1162,8 @@ end
 Contoh polling dengan POST form (tabel menjadi `form`):
 
 ```lua
+permissions({ internet = "Mengambil data dari server" })
+
 local id, result = nil, "-"
 
 function on_sw(pressed)
@@ -1208,6 +1257,8 @@ Galat selalu punya tahap: `app` (ditolak sebelum menyentuh apa pun: bahasa, form
 **Model di ponsel berupa sesi.** Model dimuat ke RAM ponsel saat dibutuhkan, dipakai, lalu dibuang bila beberapa menit tidak ada permintaan. Akibatnya permintaan pertama setelah lama menganggur memunculkan tahap `"loading"` beberapa detik. Transkripsi audio panjang bisa memakan waktu mendekati panjang audio; pantau lewat event `progress` / `speech.state()`. Mengirim audio lewat BLE juga butuh waktu (tahap `"sending"`).
 
 ```lua
+permissions({ mic = "Membaca suara dari mikrofon", speech = "Mengubah rekaman menjadi teks" })
+
 -- Tekan pad: mulai merekam; tekan lagi: kirim ke speech.transcribe. Rekaman memakai mic (u-law, hemat memori).
 local ui, info, text = "idle", "Sentuh untuk merekam", ""
 local chunks, samples = {}, 0
@@ -1273,6 +1324,8 @@ Tabel `app` hanya-baca dari sisi program melalui API publik yang disediakan:
 Aplikasi dan game yang dibiarkan tanpa input (sentuhan, tombol, atau encoder) selama sekitar 2 menit ditutup otomatis oleh firmware dan kembali ke menu. Program yang memang perlu tetap berjalan tanpa input, misalnya jam, monitor sensor, atau permainan yang berjalan sendiri, memanggil `app.keep_alive()` agar waktu idle dihitung ulang dari nol. Selama dipanggil berkala, layar juga tidak masuk mode standby. Panggil seperlunya, misalnya di `draw()` saat program masih aktif; berhenti memanggilnya berarti aplikasi kembali tunduk pada timeout idle.
 
 ```lua
+permissions({})
+
 function draw()
   app.keep_alive()
   local t = device.time()
@@ -1299,6 +1352,8 @@ Hal yang tidak berubah:
 Panggil di **kode level-atas**, satu kali per laman. `handler` adalah tabel:
 
 ```lua
+permissions({})
+
 nav.page("daftar", {
   title = "Daftar",                 -- opsional: judul bar atas
   back  = "pop",                    -- opsional: aturan Back (bawaan "pop")
@@ -1400,6 +1455,8 @@ Bila orientasi berganti selagi laman tertutup (tetap di stack), laman yang kemba
 #### Contoh: tiga laman dengan hasil balik
 
 ```lua
+permissions({})
+
 local items = { "Apel", "Jeruk", "Mangga" }
 local pilih = 1
 local dibeli = {}
@@ -1464,6 +1521,8 @@ Tabel `storage` menyimpan nilai di NVS pada namespace khusus milik ID aplikasi/g
 Key harus berisi 1–15 byte dan tidak boleh menggunakan key internal `__owner`. Nilai string dibatasi 1.023 byte dan tidak boleh mengandung byte NUL; angka harus finite. Key/value yang tidak valid, benturan ID, atau kegagalan NVS menghasilkan runtime error Lua dan aplikasi dihentikan oleh firmware. Tulis hanya saat nilai berubah, bukan setiap frame, untuk mengurangi penulisan flash.
 
 ```lua
+permissions({})
+
 local bestScore = storage.get("best_score") or 0
 
 function draw()
@@ -1483,6 +1542,8 @@ Nilai yang disimpan mempertahankan tipe string, angka integer/pecahan, atau bool
 ### Counter dengan touch, SW, swipe, dan encoder
 
 ```lua
+permissions({})
+
 local count = 0
 
 function draw()
@@ -1526,8 +1587,9 @@ Lua disimpan sebagai string UTF-8 pada field `code`, sedangkan record tetap mema
   "type": "app",
   "version": "1.0.0",
   "thumbnail": "00003C7EFFFFFFFFFFFFFFFF7E3C0000",
+  "icon": "0000FFE0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001111111111111111111111111111111111111111111111111111111111111111000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
   "description": "Contoh input perangkat.",
-  "code": "local count = 0\n\nfunction draw()\n  screen.text(4, 18, \"Count: \" .. count)\nend\n\nfunction on_encoder(step)\n  count = count + step\nend"
+  "code": "permissions({})\n\nlocal count = 0\n\nfunction draw()\n  screen.text(4, 18, \"Count: \" .. count)\nend\n\nfunction on_encoder(step)\n  count = count + step\nend"
 }
 ```
 
@@ -1540,7 +1602,7 @@ Thumbnail OLED berukuran 16×16 piksel, monokrom, MSB-first. Representasi hex-ny
 1. Salin salah satu folder di [app-store-examples/](./app-store-examples/) dan edit `main.lua`. Pertahankan `draw()` (atau laman `nav.page` beserta `draw`-nya) dan callback dengan nama/argumen sesuai panduan ini.
 2. Ubah `code` di `record.json` agar source-nya sama dengan `main.lua`; pastikan `thumbnail.hex` sesuai dengan field `thumbnail`.
 3. Buka [app-store-admin.html](./app-store-admin.html) dari local web server dan pilih ZIP lengkap. Setelah ZIP diparse, periksa seluruh kolom yang terisi (termasuk dropdown `app/game`), lalu tekan satu tombol **Unggah ke Firebase RTDB**. ZIP dibatasi 2 MiB dan source Lua 64 KiB UTF-8.
-4. Hubungkan perangkat ke Android app dan unduh aplikasi. Native tetap menjadi perantara katalog dan BLE; ia tidak mengeksekusi Lua atau perlu perubahan untuk format program ini. Untuk program yang memakai `net` dan `speech`, Native juga mengerjakan permintaan HTTP dan transkripsi suara atas permintaan firmware.
+4. Hubungkan perangkat ke Android app dan unduh aplikasi. Native menjadi perantara katalog dan BLE (tidak mengeksekusi Lua), dan **harus meneruskan `record.icon`** ke jam ([cara pengiriman](#pengiriman-ikon-untuk-pengembang-native)). Untuk program yang memakai `net` dan `speech`, Native juga mengerjakan permintaan HTTP dan transkripsi suara.
 5. Firmware menerima source melalui BLE, memvalidasinya sebagai Lua text, menyimpannya di SPIFFS, lalu menjalankan interpreter saat aplikasi dibuka. Source invalid ditolak. Saat runtime terjadi error/batas terlampaui, aplikasi dihentikan dan UI kembali ke menu terkait. Partisi board harus menyertakan SPIFFS. Firmware memformat partisi SPIFFS bila mount gagal; proses ini menghapus semua file di partisi tersebut. Data aplikasi lama pada LittleFS tidak dipindahkan otomatis dan harus diunduh kembali.
 
 ## Catatan keamanan dan batasan
