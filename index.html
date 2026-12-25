@@ -1044,7 +1044,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
           <input type="file" id="tpImg" accept="image/*" hidden>
         </div>
         <div class="tp-pal" id="tpPal" role="radiogroup" aria-label="16-color palette"></div>
-        <small class="hint">Pick a palette color (first box = transparent/eraser; double-click another box to change it), then click or drag to draw.<code>--@icon …</code> at the top of the code (hidden in the editor); the hex field above is filled with its silhouette as a 1-bit fallback.</small>
+        <small class="hint">Pick a palette color (first box = transparent/eraser; double-click another box to change it), then click or drag to draw. The color icon is required and saved as <code>"icon"</code> in record.json; the hex field above is filled with its silhouette.</small>
       </div>
     </details>
       
@@ -1263,20 +1263,10 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     showPrintMargin: false,
     wrap: true
   });
-  // Ikon berwarna disimpan sebagai baris pertama kode: "--@icon <320 hex>" (komentar Lua biasa, ikut terkirim ke jam lewat
-  // record.code tanpa perubahan di aplikasi Android). Editor tidak menampilkannya; getValue() menambahkannya otomatis.
-  const _aceGet = editor.getValue.bind(editor), _aceSet = editor.setValue.bind(editor);
-  editor.getRaw = _aceGet;
-  editor.getValue = () => { const r = _aceGet(); return window.mgIconHex ? "--@icon " + window.mgIconHex + "\n" + r : r; };
-  editor.setValue = (v, c) => {
-    let t = String(v == null ? "" : v);
-    const m = /^--@icon ([0-9A-Fa-f]{320})[ \t]*(?:\r?\n|$)/.exec(t);
-    if (m) t = t.slice(m[0].length);
-    if (window.mgIconSet) window.mgIconSet(m ? m[1].toUpperCase() : null);
-    return _aceSet(t, c);
-  };
+  // Ikon berwarna TIDAK lagi ada di kode: ia disimpan di field "icon" record.json (window.mgIconHex).
+  editor.getRaw = () => editor.getValue();
   // Nilai placeholder awal
-  editor.setValue('function draw()\n  screen.gradient(0, 0, "100%", "100%", screen.rgb(20, 30, 80), screen.rgb(90, 20, 110))\n  screen.align("center")\n  screen.text("50%", "6%", "APLIKASI SAYA", screen.rgb(255, 220, 90), 2)\n  screen.fill_round_rect("50%", "@prev.bottom+12", "70%", "25%", 10, screen.hsv(180, 80, 95))\n  screen.align("right", "bottom")\n  screen.text("100%-8", "100%-8", "kanan-bawah", screen.rgb(255, 255, 255))\nend', -1);
+  editor.setValue('permissions({})\n\nfunction draw()\n  screen.gradient(0, 0, "100%", "100%", screen.rgb(20, 30, 80), screen.rgb(90, 20, 110))\n  screen.align("center")\n  screen.text("50%", "6%", "APLIKASI SAYA", screen.rgb(255, 220, 90), 2)\n  screen.fill_round_rect("50%", "@prev.bottom+12", "70%", "25%", 10, screen.hsv(180, 80, 95))\n  screen.align("right", "bottom")\n  screen.text("100%-8", "100%-8", "kanan-bawah", screen.rgb(255, 255, 255))\nend', -1);
 
   const firebaseConfig = {
     apiKey: "AIzaSyDDUsSdAov70r3scsG8RA1c6wcajftNF30",
@@ -1434,7 +1424,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   });
 
   // ===== Verifikator =====
-  const DEFAULT_CODE = 'function draw()\n  screen.gradient(0, 0, "100%", "100%", screen.rgb(20, 30, 80), screen.rgb(90, 20, 110))\n  screen.align("center")\n  screen.text("50%", "6%", "APLIKASI SAYA", screen.rgb(255, 220, 90), 2)\n  screen.fill_round_rect("50%", "@prev.bottom+12", "70%", "25%", 10, screen.hsv(180, 80, 95))\n  screen.align("right", "bottom")\n  screen.text("100%-8", "100%-8", "kanan-bawah", screen.rgb(255, 255, 255))\nend';
+  const DEFAULT_CODE = 'permissions({})\n\nfunction draw()\n  screen.gradient(0, 0, "100%", "100%", screen.rgb(20, 30, 80), screen.rgb(90, 20, 110))\n  screen.align("center")\n  screen.text("50%", "6%", "APLIKASI SAYA", screen.rgb(255, 220, 90), 2)\n  screen.fill_round_rect("50%", "@prev.bottom+12", "70%", "25%", 10, screen.hsv(180, 80, 95))\n  screen.align("right", "bottom")\n  screen.text("100%-8", "100%-8", "kanan-bawah", screen.rgb(255, 255, 255))\nend';
   let busy = false;
 
   // ===== Verifikator Lua offline (Lua 5.4, profil VynWatch) =====
@@ -1482,7 +1472,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       utf8:   set("char charpattern codepoint len offset codes")
     };
     const FORBIDDEN = set("load loadstring loadfile dofile require io os package coroutine debug collectgarbage print warn rawset setmetatable getmetatable");
-    const KNOWN = set("assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech net vyn nav app loading");
+    const KNOWN = set("permissions assert error ipairs next pairs pcall rawequal rawget rawlen select tonumber tostring type xpcall _G _VERSION string table math utf8 screen input storage sound imu device rgb mic keyboard speech net vyn nav app loading");
     const CALLBACKS = { draw: [], on_touch: ["pad", "touched"], on_sw: ["pressed"], on_swipe: ["direction"], on_encoder: ["step"], on_text: ["text", "submitted"], on_pointer: ["state", "x", "y"], on_resize: ["width", "height", "orientation"], on_back: [] };   // on_back global = aplikasi lama tanpa nav.page; di laman: handler on_back milik laman
     const HINTS = { unpack: "gunakan table.unpack", loadstring: "", setfenv: "does not exist in Lua 5.4", getfenv: "does not exist in Lua 5.4", bit: "gunakan operator & | ~ << >>", bit32: "gunakan operator & | ~ << >>" };
 
@@ -1602,46 +1592,65 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       return toks;
     }
 
-    // ---------- Izin aplikasi: --@permission <mic|speech|internet> "alasan". Aturan HARUS sama dengan app_lua.cpp ----------
+    // ---------- Izin aplikasi: permissions({ mic = "alasan", ... }) sebagai pernyataan pertama. Aturan HARUS sama dengan app_lua.cpp ----------
     const PERM_IDS = ["mic", "speech", "internet"];
-    function parsePerms(src) {
+    const PERM_HELP = 'start the program with permissions({}) or permissions({ mic = "reason" })';
+    function parsePerms(src, toks) {
       const list = [], diags = [], seen = new Set();
-      const add = (sev, line, col, msg) => diags.push({ sev, line, col, msg });
+      const add = (line, col, msg, sev = "error") => diags.push({ sev, line, col, msg });
       const lines = src.replace(/^\uFEFF/, "").split("\n");
-      let head = true, long = null;
-      for (let i = 0; i < lines.length; i++) {
+      let long = null;
+      for (let i = 0; i < lines.length; i++) {          // format lama di komentar kepala
         const t = lines[i].trim(), col = lines[i].indexOf("--") + 1;
         if (long !== null) { if (t.includes(long)) long = null; continue; }
-        if (head && t) {
-          const m = t.match(/^--\[(=*)\[/);
-          if (m) { const close = "]" + m[1] + "]"; if (!t.slice(m[0].length).includes(close)) long = close; continue; }
-          if (!t.startsWith("--")) head = false;
-        }
-        const d = t.match(/^--@permission(?![A-Za-z0-9_])\s*(.*)$/);
-        if (!d) continue;
-        const ln = i + 1, body = d[1].trim();
-        if (!head) { add("error", ln, col, "--@permission must be in the header comments, before the first line of code (firmware ignores it here)"); continue; }
-        const idm = body.match(/^([A-Za-z]*)(.*)$/), id = idm[1], rest = idm[2];
-        if (!id) { add("error", ln, col, body ? "syntax: description without a permission. Write: --@permission mic \"reason\"" : "sintaks: --@permission kosong. Tulis: --@permission mic \"alasan\""); continue; }
-        if (!PERM_IDS.includes(id)) { add("error", ln, col, `syntax: unknown permission '${id}' (options: mic, speech, internet)`); continue; }
-        if (seen.has(id)) { add("error", ln, col, `permission ${id} is declared more than once`); continue; }
-        if (!rest.trim()) { add("error", ln, col, `permission ${id} has no reason. Write: --@permission ${id} 'reason'`); continue; }
-        const q = rest.match(/^\s+"([^"]*)"$/);
-        if (!q) { add("error", ln, col, `syntax: the reason for ${id} must be one double-quoted text with nothing after it`); continue; }
-        const why = q[1].trim();
-        if (!why) { add("error", ln, col, `permission ${id} has no reason (empty text)`); continue; }
-        if (new TextEncoder().encode(q[1]).length > 80) { add("error", ln, col, `reason for ${id} is too long (max 80 characters)`); continue; }
-        if (/[^\x20-\x7E]/.test(why)) add("warning", ln, col, "permission reason: non-ASCII characters show as '?' on the watch");
-        seen.add(id); list.push({ id, why: why.replace(/[^\x20-\x7E]/g, "?"), line: ln, col });
+        if (!t) continue;
+        const m = t.match(/^--\[(=*)\[/);
+        if (m) { const close = "]" + m[1] + "]"; if (!t.slice(m[0].length).includes(close)) long = close; continue; }
+        if (!t.startsWith("--")) break;
+        if (t.startsWith("--@icon")) add(i + 1, col, 'old format: delete the --@icon line; the icon now lives in record.json "icon" (draw it with the pixel brush)');
+        if (t.startsWith("--@permission")) add(i + 1, col, "old format: --@permission is no longer read; " + PERM_HELP);
       }
-      return { list, diags };
+      if (!toks) { try { toks = tokenize(src); } catch (e) { return { list, diags, end: 0 }; } }
+      const none = { t: "eof", v: "", line: 1, col: 1 };
+      let i = 0;
+      const tok = () => toks[i] || none;
+      const is = v => tok().t !== "str" && tok().v === v;
+      const eat = v => is(v) && (i++, true);
+      const fail = msg => { add(tok().line, tok().col, msg); return { list: [], diags, end: 0 }; };
+      if (!eat("permissions")) return fail("missing permissions(): " + PERM_HELP);
+      const paren = eat("(");
+      if (!eat("{")) return fail("permissions() takes a literal table; " + PERM_HELP);
+      while (!is("}")) {
+        const k = tok(), id = k.v;
+        if (k.t !== "name" || !PERM_IDS.includes(id)) return fail(`unknown permission '${id}' (options: mic, speech, internet)`);
+        if (seen.has(id)) return fail(`permission ${id} is declared more than once`);
+        i++;
+        if (!eat("=")) return fail(`write: ${id} = "reason"`);
+        const v = tok(), raw = (lines[v.line - 1] || "").slice(v.col - 1).match(/^(?:"([^"\\]*)"|'([^'\\]*)')/);
+        if (v.t !== "str" || !raw) return fail(`the reason for ${id} must be a plain quoted text (no variables, escapes or [[ ]])`);
+        const text = raw[1] ?? raw[2];
+        if (!text.trim()) return fail(`permission ${id} has no reason`);
+        if (new TextEncoder().encode(text).length > 80) return fail(`reason for ${id} is too long (max 80 bytes)`);
+        if (/[^\x20-\x7E]/.test(text)) add(v.line, v.col, "permission reason: non-ASCII characters show as '?' on the watch", "warning");
+        seen.add(id); list.push({ id, why: text.trim().replace(/[^\x20-\x7E]/g, "?"), line: k.line, col: k.col });
+        i++;
+        if (!eat(",") && !eat(";") && !is("}")) return fail("expected ',' or '}' (the reason must be a single text)");
+      }
+      i++;
+      if (paren && !eat(")")) return fail("expected ')' to close permissions()");
+      const end = i;
+      for (; i < toks.length; i++) {
+        const p = toks[i - 1], k = toks[i];
+        if (k.t === "name" && k.v === "permissions" && !(p.t !== "str" && (p.v === "." || p.v === ":"))) add(k.line, k.col, "permissions() may only appear once, as the first statement");
+      }
+      return { list, diags, end };
     }
     // Izin yang dipakai kode: { id: {line, col} }
-    function scanPerms(toks) {
+    function scanPerms(toks, start = 0) {
       const LIB = { mic: ["mic", ["level", "start", "read"]], speech: ["speech", ["transcribe"]], net: ["internet", ["request", "get", "post", "put", "patch", "delete", "head"]] };
       const used = {}, indirect = {}, shadow = {}, none = { t: "eof", v: "" };
       const is = (k, v) => k.t !== "str" && k.v === v;
-      for (let i = 0; i < toks.length; i++) {
+      for (let i = start; i < toks.length; i++) {
         const w = n => toks[i + n] || none, k = w(0);
         if (k.t !== "name" || is(w(-1), ".") || is(w(-1), ":")) continue;
         const at = { line: k.line, col: k.col };
@@ -1660,11 +1669,11 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       return used;
     }
     function permDiags(src, toks) {
-      const p = parsePerms(src), out = p.diags.slice();
+      const p = parsePerms(src, toks), out = p.diags.slice();
       if (!toks) return out;
-      const used = scanPerms(toks);
+      const used = scanPerms(toks, p.end);
       for (const id of Object.keys(used)) if (!p.list.some(x => x.id === id))
-        out.push({ sev: "error", line: used[id].line, col: used[id].col, msg: `${id} used without permission declaration. Add to the header: --@permission ${id} 'reason'` });
+        out.push({ sev: "error", line: used[id].line, col: used[id].col, msg: `${id} used without permission declaration. Add to permissions({...}): ${id} = "reason"` });
       for (const x of p.list) if (!used[x.id])
         out.push({ sev: "warning", line: x.line, col: x.col, msg: `permission ${x.id} is declared but never used in the code` });
       return out;
@@ -2330,6 +2339,13 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     return { ok: true, msg: `Lua check passed (${bytes} B dari 65536 B)${w ? `, ${w} warning(s)` : ""}.`, diags };
   }
 
+  // Muat ikon dari record.icon. Record lama (--@icon di kode) hanya diisikan ke kuas; barisnya tetap ada di kode sampai developer menghapusnya.
+  function loadIcon(icon, code) {
+    const legacy = /^--@icon ([0-9A-Fa-f]{320})/.exec(String(code || ""));
+    const hex = typeof icon === "string" && /^[0-9A-Fa-f]{320}$/.test(icon) ? icon : legacy && legacy[1];
+    if (window.mgIconSet) window.mgIconSet(hex ? hex.toUpperCase() : null);
+  }
+
   function checkThumb(raw) {
     const t = raw.replace(/\s+/g, "").toUpperCase();
     const bad = [...new Set(t.replace(/[0-9A-F]/g, "").split(""))];
@@ -2357,10 +2373,9 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   function validate() {
     const v = { id: $("id").value.trim(), name: $("name").value.trim(), type: $("type").value,
                 version: $("version").value.trim(), description: $("description").value.trim() };
-    const code = editor.getValue();
+    const code = editor.getValue(), icon = window.mgIconHex || "";
     const th = checkThumb($("thumbnail").value);
     const lua = checkLua(editor.getRaw());
-    if (lua.ok) { const total = new TextEncoder().encode(code).length; if (total > 65536) { lua.ok = false; lua.msg = `Ukuran ${total} B (termasuk ikon berwarna ±330 B) melebihi batas 65536 B.`; } }
     const checks = [
       { ok: /^[A-Za-z0-9_-]{1,24}$/.test(v.id), msg: v.id ? "ID: letters, digits, _ or -, at most 24 characters." : "Unique ID is required.", good: "Valid ID." },
       { ok: ["app", "game"].includes(v.type), msg: "Invalid type.", good: "Valid type." },
@@ -2368,7 +2383,8 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       { ok: !!v.version && v.version.length <= 12, msg: "Version is required (max 12 characters).", good: "Valid version." },
       { ok: !!v.description && v.description.length <= 120, msg: "Description is required (max 120 characters).", good: "Valid description." },
       { ok: th.ok, msg: th.msg, good: th.msg },
-      { ok: lua.ok, msg: lua.msg, good: lua.msg }
+      { ok: lua.ok, msg: lua.msg, good: lua.msg },
+      { ok: /^[0-9A-F]{320}$/.test(icon), msg: "Color icon is required: draw it with the pixel brush (saved as record.json \"icon\").", good: "Color icon valid." }
     ];
     drawThumb(th.ok ? th.value : null);
     editor.session.setAnnotations((lua.diags || []).map(d => ({ row: d.line - 1, column: d.col - 1, text: d.msg, type: d.sev })));
@@ -2379,7 +2395,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     $("upload").disabled = !ok || busy;
     $("aZip").disabled = !ok;
     const errors = checks.filter(c => !c.ok).map(c => c.msg);
-    return { ok, errors, record: ok ? { id: v.id, name: v.name, type: v.type, version: v.version, thumbnail: th.value, description: v.description, code } : null };
+    return { ok, errors, record: ok ? { id: v.id, name: v.name, type: v.type, version: v.version, thumbnail: th.value, icon, description: v.description, code } : null };
   }
 
   let timer;
@@ -2490,6 +2506,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     $("version").value = record.version;
     $("description").value = record.description;
     $("thumbnail").value = thumbnail;
+    loadIcon(record.icon, code);
     editor.setValue(code, -1);
     validate();
     status(`${file.name} dimuat.`);
@@ -2504,6 +2521,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     $("description").value = rec.description || "";
     $("thumbnail").value = rec.thumbnail || "";
     $("packageFile").value = "";
+    loadIcon(rec.icon, rec.code);
     editor.setValue(String(rec.code || ""), -1);
     setMainTab("app");
     validate();
@@ -2516,6 +2534,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
     $("version").value = "1.0.0";
     $("packageFile").value = "";
     editor.setValue("", -1);
+    loadIcon();
     drawThumb("");
     status("");
     validate();
@@ -2589,6 +2608,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         $("form").reset();
         $("version").value = "1.0.0";
         $("packageFile").value = "";
+        loadIcon();
         editor.setValue(DEFAULT_CODE, -1);
         status(`Uploaded /apps/${record.id}. Workspace cleared.`);
       } else {
@@ -5107,6 +5127,8 @@ function __gc() collect(); collect() end
     if name == "audio.level" and not ok("mic") then return { ok = false, resource = name, ts = ms(), error = "permission_denied" } end
     return request(name, ...)
   end
+  local declared = false
+  permissions = function(t) if declared then err("permissions() may only be called once, as the first statement", 2) end if type(t) ~= "table" then err("permissions() expects a table", 2) end declared = true end
   app.permission = function(n) if not state[n] then err("bad argument #1 to 'permission' (invalid option)", 2) end return state[n] end
 end`;
 
@@ -6562,6 +6584,7 @@ end`;
       $("version").value = typeof a.version === "string" ? a.version : "1.0.0";
       $("description").value = str(a.description);
       $("thumbnail").value = str(a.thumbnail);
+      loadIcon(a.icon, a.code);
       if (typeof a.code === "string") editor.setValue(a.code, -1);
     }
     const f = get(K.face);
@@ -6577,7 +6600,7 @@ end`;
     if (ui && (ui.main === "app" || ui.main === "face")) setMainTab(ui.main);
 
     // ----- Ambil state saat ini -----
-    const appState = () => ({ id: $("id").value, type: $("type").value, name: $("name").value, version: $("version").value, description: $("description").value, thumbnail: $("thumbnail").value, code: editor.getValue() });
+    const appState = () => ({ id: $("id").value, type: $("type").value, name: $("name").value, version: $("version").value, description: $("description").value, thumbnail: $("thumbnail").value, icon: window.mgIconHex || "", code: editor.getValue() });
     const faceState = () => ({ id: $("fId").value, tag: $("fTag").value, name: $("fName").value, version: $("fVersion").value, desc: $("fDesc").value, dsl: fEditor.getValue() });
     const uiState = () => ({ main: document.querySelector(".mtab.active")?.dataset.main || "app" });
 
@@ -6715,7 +6738,11 @@ end`;
         zip.file("record.json", JSON.stringify(rec, null, 2) + "\n"); zip.file("face.dsl", dsl + "\n");
       } else {
         const th = v("thumbnail").replace(/\s+/g, "").toUpperCase(), code = String(o.code);
-        rec = { id: v("id"), name: v("name"), type: o.type, version: v("version"), thumbnail: th, description: v("description"), code };
+        // Ikon: dari agen bila ada; jika thumbnail tak berubah pakai ikon di kuas; selain itu siluet diberi warna.
+        const own = v("icon").toUpperCase(), keep = th === $("thumbnail").value.replace(/\s+/g, "").toUpperCase() && window.mgIconHex;
+        const bits = [...th].map(h => parseInt(h, 16).toString(2).padStart(4, "0")).join("");
+        const icon = /^[0-9A-F]{320}$/.test(own) ? own : keep || "000007FF".padEnd(64, "0") + bits;
+        rec = { id: v("id"), name: v("name"), type: o.type, version: v("version"), thumbnail: th, icon, description: v("description"), code };
         zip.file("record.json", JSON.stringify(rec, null, 2) + "\n"); zip.file("thumbnail.hex", th + "\n"); zip.file("main.lua", code);
       }
       step(1); const blob = await zip.generateAsync({ type: "blob" }), file = new File([blob], rec.id + ".zip", { type: "application/zip" });
