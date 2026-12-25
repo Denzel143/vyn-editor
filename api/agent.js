@@ -2,7 +2,7 @@
 // Provider is chosen by body.provider: "gemini" (default) or "groq".
 // Keys come from environment variables (never sent to the browser): Gemini -> "API", Groq -> "GROQ_API"
 // Optional: "GROQ_MODEL" overrides the Groq model.
-const GEMINI_MODEL = "gemini-3.1-flash";
+const GEMINI_MODEL = "gemini-flash-lite-latest";
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 const GROQ_MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
