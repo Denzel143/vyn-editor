@@ -2428,9 +2428,9 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   }
 
   async function permVerify(record) {
-    const src = editor.getRaw().replace(/\r\n?/g, "\n"), declared = LuaCheck.permissions(src);
+    const src = editor.getRaw().replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n+$/, ""), declared = LuaCheck.permissions(src);
     if (!declared.length) { const r = { status: "pass" }; permShow(r); return r; }
-    const provider = $("agProv").value, key = provider + JSON.stringify(record);
+    const provider = $("agProv").value, key = provider + JSON.stringify({ ...record, code: src });
     if (permCache && permCache.key === key) { permShow(permCache.r); return permCache.r; }
     permBusy = true; permBtn.disabled = true; permBox.textContent = "AI is checking permissions…";
     const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90000);
@@ -2441,6 +2441,7 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
       const { code, ...meta } = record, lines = src.split("\n");
       const input = JSON.stringify({
         record_json: meta,
+        static_hints: lines.flatMap((t, i) => (t.replace(/--.*$/, "").match(/\b(?:mic|net|speech|storage)\.\w+|vyn\.request/g) || []).map(api => ({ api, line: i + 1 }))),
         declared_permissions: declared.map(p => ({ permission: p.id, purpose: p.why, line: p.line })),
         files: [{ file: "main.lua", source: lines.map((t, i) => `${i + 1}| ${t}`).join("\n") }]
       });
