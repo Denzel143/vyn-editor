@@ -2387,6 +2387,79 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
   ["id", "type", "name", "version", "description", "thumbnail"].forEach(id => { $(id).addEventListener("input", schedule); $(id).addEventListener("change", schedule); });
   editor.session.on("change", schedule);
 
+  // ===== Tahap 2: AI Permission Verifier (hanya menganalisis; izin tetap ditegakkan firmware) =====
+  let permCache = null, permBusy = false;
+  const permBox = document.createElement("div");
+  permBox.setAttribute("role", "status"); permBox.style.cssText = "margin:8px 0;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere";
+  const permBtn = document.createElement("button");
+  permBtn.type = "button"; permBtn.className = "vbtn"; permBtn.textContent = "Periksa izin dengan AI";
+  $("checks").after(permBtn, permBox);
+  editor.session.on("change", () => { permBox.textContent = ""; });
+
+  function permShow(r) {
+    window.vynPermResult = r; // JSON hasil, siap diproses editor
+    permBox.textContent = "";
+    const line = (text, color, go) => {
+      const d = document.createElement("div"); d.textContent = text; if (color) d.style.color = color;
+      if (go) { d.style.cursor = "pointer"; d.style.textDecoration = "underline"; d.onclick = () => { editor.gotoLine(go, 0, true); editor.focus(); }; }
+      permBox.appendChild(d);
+    };
+    const color = { pass: "#3fbf7f", warning: "#e0a92e", error: "#ef5b5b" }[r.status];
+    line(`Verifikasi izin AI: ${r.status.toUpperCase()}`, color);
+    for (const f of r.findings || []) {
+      line(`\n${f.permission}: ${f.reason}`);
+      for (const e of f.evidence) line(`${e.file}:${e.line} ${e.description}`, "", e.line);
+      if (f.suggestion) line(`Saran: ${f.suggestion}`);
+    }
+  }
+  const permUnsure = reason => ({ status: "warning", findings: [{ permission: "-", reason, evidence: [], suggestion: "Coba periksa ulang." }] });
+
+  // Terima hanya keluaran yang sesuai skema dan buktinya menunjuk baris yang benar-benar ada
+  function permParse(text, ids, total) {
+    let o; try { o = JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, "")); } catch { return permUnsure("Respons AI bukan JSON valid."); }
+    if (!o || !["pass", "warning", "error"].includes(o.status)) return permUnsure("Respons AI tidak mengikuti skema verifikator.");
+    if (o.status === "pass") return { status: "pass" };
+    const findings = (Array.isArray(o.findings) ? o.findings : []).map(f => ({
+      permission: String(f?.permission || ""), reason: String(f?.reason || "").trim(), suggestion: String(f?.suggestion || ""),
+      evidence: (Array.isArray(f?.evidence) ? f.evidence : []).filter(e => e && e.file === "main.lua" && Number.isInteger(e.line) && e.line >= 1 && e.line <= total)
+        .map(e => ({ file: e.file, line: e.line, description: String(e.description || "") }))
+    })).filter(f => ids.includes(f.permission) && f.reason && f.evidence.length);
+    return findings.length ? { status: o.status, findings } : permUnsure(`AI melaporkan ${o.status}, tetapi tanpa bukti yang bisa ditelusuri.`);
+  }
+
+  async function permVerify(record) {
+    const src = editor.getRaw().replace(/\r\n?/g, "\n"), declared = LuaCheck.permissions(src);
+    if (!declared.length) { const r = { status: "pass" }; permShow(r); return r; }
+    const provider = $("agProv").value, key = provider + JSON.stringify(record);
+    if (permCache && permCache.key === key) { permShow(permCache.r); return permCache.r; }
+    permBusy = true; permBtn.disabled = true; permBox.textContent = "AI sedang memeriksa izin…";
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 90000);
+    let r;
+    try {
+      const g = await fetch("LUA-PROGRAMMING-GUIDE.md", { signal: ctl.signal });
+      if (!g.ok) throw new Error("LUA-PROGRAMMING-GUIDE.md tidak bisa dimuat");
+      const { code, ...meta } = record, lines = src.split("\n");
+      const input = JSON.stringify({
+        record_json: meta,
+        declared_permissions: declared.map(p => ({ permission: p.id, purpose: p.why, line: p.line })),
+        files: [{ file: "main.lua", source: lines.map((t, i) => `${i + 1}| ${t}`).join("\n") }]
+      });
+      r = permParse(await window.vynAgentVerify(await g.text(), input, ctl.signal), declared.map(p => p.id), lines.length);
+      if (!(r.findings || []).some(f => f.permission === "-")) permCache = { key, r };
+    } catch (e) {
+      r = permUnsure("Verifikasi AI tidak bisa dijalankan: " + (ctl.signal.aborted ? "waktu habis" : e.message));
+    } finally { clearTimeout(timer); permBusy = false; permBtn.disabled = false; }
+    permShow(r); return r;
+  }
+  permBtn.addEventListener("click", async () => {
+    if (permBusy) return;
+    const { ok, record } = validate();
+    if (!ok) { permBox.textContent = "Selesaikan dulu kesalahan verifikasi tahap 1."; return; }
+    const sent = editor.getRaw();
+    await permVerify(record);
+    if (editor.getRaw() !== sent) permBox.textContent = "Kode berubah saat diperiksa. Periksa ulang.";
+  });
+
   // ===== Import ZIP (opsional) =====
   const normalizeLua = source => source.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
 
@@ -2502,6 +2575,12 @@ body.locked > header { filter:blur(6px); pointer-events:none; }
         alert(`Unique ID atau nama aplikasi/game cocok sebagian dengan data RTDB. Mungkin yang Anda maksud:\n\n${suggestions}\n\nTidak ada data yang diunggah. Periksa kembali nama dan Unique ID.`);
         return;
       }
+      if (permBusy) { status("Verifikasi izin masih berjalan.", true); return; }
+      status("Tahap 2: memeriksa izin dengan AI…");
+      const perm = await permVerify(record);
+      if (JSON.stringify(validate().record) !== JSON.stringify(record)) { status("Isi berubah saat diperiksa. Unggah ulang.", true); return; }
+      if (perm.status === "error") { status("Verifikasi izin AI gagal (ERROR). Lihat temuan, lalu perbaiki.", true); return; }
+      if (perm.status === "warning" && !(await confirmClear("Verifikasi izin AI menghasilkan WARNING:\n" + perm.findings.map(f => `- ${f.permission}: ${f.reason}`).join("\n"), "Batal", "Tetap unggah", "Unggah dengan peringatan?"))) { status("Unggah dibatalkan.", true); return; }
       status("Mengunggah record ke RTDB…");
       await set(ref(db, `apps/${record.id}`), record);
       status(`Berhasil mengunggah /apps/${record.id}.`);
@@ -6701,6 +6780,9 @@ end`;
       take(buf.trim()); onText(acc);
       return acc;
     }
+
+    // Model & endpoint sama dengan Agent; tanpa riwayat chat, mode terpisah
+    window.vynAgentVerify = (doc, input, signal) => { guides.verify = doc; return call("verify", [{ role: "user", text: input }], () => {}, signal); };
 
     async function send() {
       const text = $("agIn").value.trim(); if (!text || busy) return;
