@@ -162,8 +162,8 @@ function draw()
   screen.text(4, 36, "Count: " .. count)
 end
 
-function on_touch(pad, touched)
-  if touched then count = count + 1 end
+function on_sw(pressed)
+  if pressed then count = count + 1 end
 end
 ```
 
@@ -177,7 +177,7 @@ Lua dasar yang digunakan di contoh:
 |---|---|
 | `local count = 0` | Membuat variabel lokal program. |
 | `count = count + 1` | Mengubah nilai variabel. |
-| `if touched then ... end` | Menjalankan blok jika kondisi benar. |
+| `if pressed then ... end` | Menjalankan blok jika kondisi benar. |
 | `function draw() ... end` | Mendefinisikan fungsi callback. |
 | `-- komentar` | Komentar satu baris. |
 | `..` | Menggabungkan string, misalnya `"Skor: " .. score`. |
@@ -199,7 +199,7 @@ Akses perangkat dipisah menjadi tiga lapisan dengan tanggung jawab yang tidak bo
         |                   skema tetap: nama resource, parameter, field, satuan, rentang
         |                   validasi parameter -> panggil provider -> normalisasi hasil -> bentuk envelope
 [1] HAL (provider)          chatbox_esp32s3.ino, bagian "PROVIDER HAL"
-                            satu-satunya kode yang tahu MPU6050, ADC mikrofon/baterai, pad sentuh, buzzer, LED
+                            satu-satunya kode yang tahu MPU6050, ADC mikrofon/baterai, buzzer, LED
 ```
 
 Aturan yang dijamin firmware:
@@ -214,9 +214,9 @@ Kategori API:
 
 | Kategori | Isi | Cara akses |
 |---|---|---|
-| Data hardware (baca) | gerak, baterai, suhu, waktu, tingkat suara, status pad/SW, uptime | `vyn.request` |
+| Data hardware (baca) | gerak, baterai, suhu, waktu, tingkat suara, status SW, uptime | `vyn.request` |
 | Aktuator (perintah) | LED RGB, buzzer | `vyn.request` dengan params |
-| Event input | `on_touch`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_pointer` | callback (format sudah kanonik) |
+| Event input | `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_pointer` | callback (format sudah kanonik) |
 | Navigasi laman | laman + stack riwayat, aturan tombol Back, `on_back` | tabel `nav` (lihat [Navigasi dan laman](#navigasi-dan-laman-nav)) |
 | Internet | permintaan HTTP/HTTPS lewat ponsel, asinkron | tabel `net` (`vyn.has("net.http")`) |
 | Aliran mikrofon | gelombang mentah int16 mono 8000 Hz (bukan rekaman) | tabel `mic` (`vyn.has("mic.stream")`) |
@@ -247,7 +247,7 @@ Satu bentuk request untuk semua data perangkat. Hasilnya selalu tabel envelope y
 
 `vyn.request` tidak melempar error Lua untuk kegagalan hardware atau parameter; periksa `ok`. Hanya argumen yang bukan string (nama) atau bukan tabel (params) yang melempar error. Pembungkus lama (`imu.angle()` dan lainnya) tetap berperilaku seperti sebelumnya: mengembalikan `nil` bila belum siap dan melempar error untuk parameter salah.
 
-Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `7`). `vyn.list()` juga memuat `net.http`, `speech.transcribe`, dan `mic.stream` bila perangkat mendukungnya.
+Fungsi pendukung: `vyn.has(resource)` (boolean, ada provider atau tidak), `vyn.list()` (array nama resource yang didukung perangkat ini), `vyn.version` (versi API, saat ini `8`). `vyn.list()` juga memuat `net.http`, `speech.transcribe`, dan `mic.stream` bila perangkat mendukungnya.
 
 ### Daftar resource v1
 
@@ -255,7 +255,7 @@ Resource baca (tanpa parameter kecuali disebut):
 
 | Resource | Field `data` | Satuan dan rentang | Pembungkus lama |
 |---|---|---|---|
-| `device.info` | `api`, `display_w`, `display_h`, `pads`, `color`, `touch`, `net`, `speech` | integer / boolean (`net` = perangkat punya akses internet, `speech` = suara ke teks; keduanya sejak API versi 5. Aliran mikrofon tidak ada di sini: periksa dengan `vyn.has("mic.stream")` atau `mic.available()`). `display_w` / `display_h` adalah konstanta kontrak API (320 x 216), **bukan** ukuran kanvas aplikasi: untuk tata letak pakai `screen.width()` / `screen.height()` | - |
+| `device.info` | `api`, `display_w`, `display_h`, `color`, `touch`, `net`, `speech` | integer / boolean (`net` = perangkat punya akses internet, `speech` = suara ke teks; keduanya sejak API versi 5. Aliran mikrofon tidak ada di sini: periksa dengan `vyn.has("mic.stream")` atau `mic.available()`). `display_w` / `display_h` adalah konstanta kontrak API (320 x 216), **bukan** ukuran kanvas aplikasi: untuk tata letak pakai `screen.width()` / `screen.height()` | - |
 | `system.uptime` | `ms` | ms sejak boot | `input.millis()` |
 | `system.time` | `weekday` (1=Sen..7=Min), `day`, `month`, `year`, `hour`, `minute`, `second` | integer; `not_ready` bila jam belum sinkron | `device.time()` |
 | `system.temperature` | `celsius` | float, -50..200 | `device.temperature()` |
@@ -263,7 +263,6 @@ Resource baca (tanpa parameter kecuali disebut):
 | `motion.orientation` | `pitch`, `yaw`, `roll` | derajat; -90..90, -180..180, -180..180; kerangka layar | `imu.angle()` |
 | `motion.accel` | `x`, `y`, `z` | g; kerangka layar (X kanan, Y atas, Z keluar layar), termasuk gravitasi | `imu.accel()` |
 | `audio.level` | `level` | integer 0..100, skala relatif; `busy` bila mikrofon sedang dipakai keyboard bawaan (tombol mik). Tetap berfungsi saat aliran `mic.start()` aplikasi aktif | `mic.level()` |
-| `input.pad` (param `pad` 1..4, wajib) | `down` | boolean | `input.touch(pad)` |
 | `input.switch` | `down` | boolean | `input.sw()` |
 | `input.touch` | `down`, `x`, `y` | boolean, piksel; `x` 0..319, `y` 0..215 (dijepit skema). `unsupported` pada perangkat tanpa provider layar sentuh | `input.pointer()` |
 
@@ -701,7 +700,6 @@ screen.align()
 
 | Fungsi | Hasil |
 |---|---|
-| `input.touch(pad)` | Status sentuh pad, dengan `pad` bernilai 1 sampai 4. |
 | `input.sw()` | `true` selama sakelar SW rotary encoder tertekan. |
 | `input.millis()` | Waktu perangkat dalam milidetik (`millis()` Arduino). |
 
@@ -709,20 +707,17 @@ Callback input bersifat opsional:
 
 | Callback | Argumen | Perilaku |
 |---|---|---|
-| `on_touch(pad, touched)` | Nomor pad 1–4 dan boolean | Dipanggil saat status stabil setiap pad berubah, baik saat disentuh maupun dilepas. Ini bukan callback klik, klik ganda, atau tahan. |
 | `on_sw(pressed)` | Boolean | Dipanggil saat SW ditekan (`true`) dan dilepas (`false`) selama aplikasi masih berjalan. Menahan SW tidak lagi keluar dari aplikasi: tahan SW bebas dipakai aplikasi (lihat di bawah untuk pewaktuan klik dan tahan). Jika aplikasi keluar saat SW masih ditekan, callback release dikirim lebih dulu. |
-| `on_swipe(direction)` | `"left"` atau `"right"` | Dipanggil saat firmware mendeteksi gesture swipe yang valid. Gesture turun dipetakan ke `"right"` dan gesture naik ke `"left"` oleh pemetaan pad firmware. |
+| `on_swipe(direction)` | `"left"` atau `"right"` | Dipanggil saat jari diusap horizontal di layar (di luar mode pointer). Usap ke kanan = `"right"`, ke kiri = `"left"`. |
 | `on_encoder(step)` | Integer `+1` atau `-1` | Dipanggil sekali untuk setiap langkah encoder. Putaran cepat dikirim sebagai beberapa callback langkah, bukan satu delta besar. |
 | `on_pointer(state, x, y)` | `"down"`/`"move"`/`"up"` dan koordinat | Sentuhan layar mentah; lihat [Layar sentuh](#layar-sentuh-koordinat-jari). |
 | `on_text(text, submitted)` | String dan boolean | Hasil `keyboard.request()`: dipanggil sekali setelah pengguna menutup keyboard virtual. Lihat bagian [Keyboard virtual](#keyboard-virtual-input-teks). |
 
-Callback input tidak menerima klik tunggal/ganda atau event hold. Touch callback melaporkan transisi kontak yang sudah distabilkan, sehingga satu gerakan swipe dapat memicu transisi sentuh dan callback swipe. Tahan SW bebas dipakai aplikasi dan tidak lagi mengeluarkan aplikasi. Firmware menunggu ±500 ms setelah SW ditekan untuk membedakan screenshot, sehingga klik singkat dikirim sebagai `on_sw(true)` lalu `on_sw(false)` berurutan saat SW dilepas, sedangkan SW yang ditahan ≥ 500 ms mengirim `on_sw(true)` pada saat itu dan `on_sw(false)` saat dilepas. Aplikasi dapat mengukur lama tahan dari selisih waktu kedua callback (misalnya dengan penghitung frame di `draw()`).
+Callback input tidak menerima klik tunggal/ganda atau event hold. Di luar mode pointer, ketukan layar berlaku sebagai klik SW (`on_sw`), seret vertikal sebagai `on_encoder`, dan usap horizontal sebagai `on_swipe`. Tahan SW bebas dipakai aplikasi dan tidak lagi mengeluarkan aplikasi. Firmware menunggu ±500 ms setelah SW ditekan untuk membedakan screenshot, sehingga klik singkat dikirim sebagai `on_sw(true)` lalu `on_sw(false)` berurutan saat SW dilepas, sedangkan SW yang ditahan ≥ 500 ms mengirim `on_sw(true)` pada saat itu dan `on_sw(false)` saat dilepas. Aplikasi dapat mengukur lama tahan dari selisih waktu kedua callback (misalnya dengan penghitung frame di `draw()`).
 
 Pintasan sistem yang tetap dimiliki firmware pada SW dan encoder: SW ditahan sambil memutar encoder zig-zag = screenshot. Selama penentuan itu (SW ditekan kurang dari ±500 ms) putaran encoder tidak dikirim sebagai `on_encoder`; setelah SW ditahan ≥ 500 ms putaran kembali menjadi `on_encoder`. Keluar dari aplikasi dilakukan dengan mengetuk tombol x di kanan bar judul (24 px teratas), yang membuka dialog Suspend/Close.
 
-GPIO3 dan GPIO7 memakai margin 1,35× hanya pada ambang yang berasal dari span sentuhan terkonfirmasi. Lantai tap dan swipe dari MAD/noise peak dibatasi masing-masing 400 dan 240 hitungan agar derau RF tidak menaikkan ambang tanpa batas sebelum sentuhan pertama. Pulsa swipe pada kedua pad harus bertahan minimal 14 ms dan sentuhan stabil minimal 120 ms. Nilai ini kompromi perangkat lunak; kabel touch yang panjang dan berdekatan dengan MT3608/RF tetap dapat memerlukan perbaikan routing atau shielding.
-
-Jika sentuhan tetap tidak terbaca, aktifkan `TOUCH_DEBUG` di sketch sementara dan periksa baseline, MAD, noise peak, span, serta ambang tiap pad melalui Serial saat radio dan MT3608 berada pada kondisi operasional. Pastikan kalibrasi berlangsung saat semua pad tidak disentuh. Ambang disetel khususnya pada `touchPadTapFloor()` dan parameter `TOUCH_*` di sketch; jangan menaikkan ambang global berdasarkan ghost touch satu pad.
+Sejak API 8, touch pad kapasitif sudah tidak ada: `input.touch(pad)`, `on_touch`, resource `input.pad`, dan `device.info.pads` dihapus. Pakai `on_sw` (ketukan layar atau tombol SW), `on_swipe`, atau `on_pointer`.
 
 Contoh membaca status saat menggambar:
 
@@ -730,8 +725,7 @@ Contoh membaca status saat menggambar:
 permissions({})
 
 function draw()
-  screen.text(4, 24, input.touch(1) and "PAD 1 DOWN" or "PAD 1 UP")
-  screen.text(4, 40, input.sw() and "SW DOWN" or "SW UP")
+  screen.text(4, 24, input.sw() and "SW DOWN" or "SW UP")
 end
 ```
 
@@ -751,10 +745,10 @@ Argumen `on_pointer`:
 | `state` | `"down"` saat jari menyentuh, `"move"` saat posisinya berubah, `"up"` saat jari diangkat. |
 | `x`, `y` | Koordinat piksel di **area aplikasi**: `x` 0..`screen.width()-1`, `y` 0..`screen.height()-1` (landscape 0..319 × 0..191, potret 0..239 × 0..271). Titik `(0, 0)` berada tepat di bawah bar judul sistem, sama dengan koordinat `screen.*`. Pada `"up"` yang dikirim adalah posisi terakhir jari. |
 
-Di mode pointer, layar **tidak lagi berperan sebagai SW dan pad touch**: ketuk tidak menjadi klik SW, tahan tidak menjadi tahan SW, seret vertikal tidak menjadi `on_encoder`, dan usap horizontal tidak menjadi `on_swipe`. Seluruh sentuhan di area aplikasi dikirim apa adanya sebagai koordinat dan status tekan. Hal yang tetap dimiliki sistem:
+Di mode pointer, layar **tidak lagi berperan sebagai SW**: ketuk tidak menjadi klik SW, tahan tidak menjadi tahan SW, seret vertikal tidak menjadi `on_encoder`, dan usap horizontal tidak menjadi `on_swipe`. Seluruh sentuhan di area aplikasi dikirim apa adanya sebagai koordinat dan status tekan. Hal yang tetap dimiliki sistem:
 
 - Bar judul (24 px teratas): hanya hiasan, tombol x di kanan tidak berfungsi. Keluar dari aplikasi lewat handle navigasi sistem (seret ke atas = Home, ke kiri = Back, ke kanan = Recents).
-- Pad touch fisik, tombol SW fisik, dan encoder fisik tetap mengirim `on_touch`, `on_sw`, `on_swipe`, dan `on_encoder` seperti biasa.
+- Tombol SW fisik dan encoder fisik tetap mengirim `on_sw` dan `on_encoder` seperti biasa.
 - Handle navigasi sistem, tombol *rotate* di kanan bar navigasi (bila aplikasi tidak mengunci orientasi), dan keyboard virtual tetap menang atas aplikasi.
 
 Aplikasi yang tidak memakai `on_pointer` maupun `input.pointer()` berperilaku seperti sebelumnya (ketuk = SW, seret = encoder, usap = swipe).
@@ -906,8 +900,8 @@ Kontrol dilepas otomatis saat program berhenti atau keluar ke menu. Warna dikali
 ```lua
 local alert = false
 
-function on_touch(pad, touched)
-  if not touched then return end
+function on_sw(pressed)
+  if not pressed then return end
   alert = not alert
   if alert then rgb.set(255, 0, 0) else rgb.auto() end
 end
@@ -944,12 +938,12 @@ Aturan penting:
 ```lua
 permissions({ mic = "Membaca suara dari mikrofon" })
 
--- Pengukur suara + gelombang: sentuh pad untuk mulai/berhenti.
+-- Pengukur suara + gelombang: ketuk layar / tekan SW untuk mulai/berhenti.
 local running, peak, wave = false, 0, {}
 local info = "Sentuh untuk mulai"
 
-function on_touch(pad, touched)
-  if not touched then return end
+function on_sw(pressed)
+  if not pressed then return end
   if running then
     mic.stop(); running = false; info = "Berhenti"
   else
@@ -1002,7 +996,7 @@ keyboard.request(prompt [, initial [, max_len]])
 |---|---|
 | `on_text(text, submitted)` | `submitted = true` dan `text` berisi teks bila pengguna menekan ikon kirim (teks boleh kosong). `submitted = false` dan `text = ""` bila pengguna membatalkan lewat ikon tutup. Dipanggil tepat sekali per permintaan yang diterima. |
 
-Selama keyboard terbuka, `draw()` dan callback input (`on_touch`, `on_sw`, `on_swipe`, `on_encoder`) dijeda, lalu berlanjut setelah `on_text` dipanggil. Program tetap berjalan dan state-nya tidak hilang. Keyboard hanya mendukung ASCII; karakter lain diabaikan. Tombol mikrofon di keyboard (speech-to-text) hanya aktif bila Wi-Fi terhubung, dan hasilnya tetap masuk ke kolom teks. Jika program dihentikan, dihapus, atau layar berpindah ke laman lain selagi keyboard terbuka, permintaan dibatalkan dan `on_text` tidak dipanggil. Di dalam `on_text` program boleh langsung memanggil `keyboard.request` lagi.
+Selama keyboard terbuka, `draw()` dan callback input (`on_sw`, `on_swipe`, `on_encoder`) dijeda, lalu berlanjut setelah `on_text` dipanggil. Program tetap berjalan dan state-nya tidak hilang. Keyboard hanya mendukung ASCII; karakter lain diabaikan. Tombol mikrofon di keyboard (speech-to-text) hanya aktif bila Wi-Fi terhubung, dan hasilnya tetap masuk ke kolom teks. Jika program dihentikan, dihapus, atau layar berpindah ke laman lain selagi keyboard terbuka, permintaan dibatalkan dan `on_text` tidak dipanggil. Di dalam `on_text` program boleh langsung memanggil `keyboard.request` lagi.
 
 **Memanggil dari tombol SW.** Bila `keyboard.request` dipanggil saat SW sedang ditekan (misalnya di `on_sw(true)`), firmware menunggu SW dilepas dulu. Keyboard baru terbuka setelah SW dilepas, baik pada klik singkat maupun pada SW yang ditahan. Bila penekanan itu ternyata dipakai sebagai screenshot, permintaan dibuang dan `on_text("", false)` dipanggil. Bila dipanggil dari `on_sw(false)`, `draw()`, atau callback lain, keyboard terbuka segera.
 
@@ -1259,7 +1253,7 @@ Galat selalu punya tahap: `app` (ditolak sebelum menyentuh apa pun: bahasa, form
 ```lua
 permissions({ mic = "Membaca suara dari mikrofon", speech = "Mengubah rekaman menjadi teks" })
 
--- Tekan pad: mulai merekam; tekan lagi: kirim ke speech.transcribe. Rekaman memakai mic (u-law, hemat memori).
+-- Ketuk layar / tekan SW: mulai merekam; tekan lagi: kirim ke speech.transcribe. Rekaman memakai mic (u-law, hemat memori).
 local ui, info, text = "idle", "Sentuh untuk merekam", ""
 local chunks, samples = {}, 0
 local MAX = 8000 * 20            -- maksimal 20 detik
@@ -1285,8 +1279,8 @@ local function send()
   if ok then ui = "wait"; info = "Mengirim..." else ui = "idle"; info = err.stage .. ": " .. err.error end
 end
 
-function on_touch(pad, touched)
-  if not touched then return end
+function on_sw(pressed)
+  if not pressed then return end
   if ui == "rec" then
     send()
   elseif ui ~= "wait" then
@@ -1362,7 +1356,6 @@ nav.page("daftar", {
   on_leave = function(alasan) ... end,
   on_back  = function() ... end,
   on_pointer = function(state, x, y) ... end,
-  on_touch = function(pad, touched) ... end,
   on_sw = function(pressed) ... end,
   on_swipe = function(direction) ... end,
   on_encoder = function(step) ... end,
@@ -1378,7 +1371,7 @@ nav.page("daftar", {
 | `back` | string | Aturan Back laman ini (lihat *Aturan Back*). |
 | `on_back` | fungsi | Menangani Back secara dinamis (lihat *Aturan Back*). |
 | `on_enter`, `on_leave` | fungsi | Siklus hidup laman (lihat di bawah). |
-| `on_pointer`, `on_touch`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_resize` | fungsi | Sama seperti callback global dengan nama yang sama (argumen identik), tetapi khusus laman ini. |
+| `on_pointer`, `on_sw`, `on_swipe`, `on_encoder`, `on_text`, `on_resize` | fungsi | Sama seperti callback global dengan nama yang sama (argumen identik), tetapi khusus laman ini. |
 
 Aturan pendaftaran:
 
@@ -1539,7 +1532,7 @@ Nilai yang disimpan mempertahankan tipe string, angka integer/pecahan, atau bool
 
 ## Contoh interaksi
 
-### Counter dengan touch, SW, swipe, dan encoder
+### Counter dengan SW, swipe, dan encoder
 
 ```lua
 permissions({})
@@ -1551,10 +1544,6 @@ function draw()
   screen.line(4, 23, 124, 23)
   screen.text(4, 36, "Count: " .. count)
   screen.text(4, 52, "Swipe kiri: kurang")
-end
-
-function on_touch(pad, touched)
-  if touched then count = count + 1 end
 end
 
 function on_sw(pressed)
